@@ -16,7 +16,7 @@ $zoomPresets = [
 ];
 
 // Time offsets in minutes for the 4 images we want
-$timeOffsets = [0, -20, -40, -80]; // 0 = latest, -20 = 20min ago, -40 = 40min ago, -80 = 1h20min ago
+$timeOffsets = [20, 10, 0, -20, -40, -60]; // 0 = latest, -20 = 20min ago, -40 = 40min ago, -80 = 1h20min ago
 
 // Configuration
 $config = [
@@ -313,7 +313,7 @@ echo "Processed " . count($outputImages) . " radar images\n";
 if ($isWeb) echo "<br><br>";
 
 if ($isWeb) {
-    echo "<p><strong>Next step:</strong> Run <a href='composeRadar.php?zoom={$config['zoom']}'>composeRadar.php</a> to create the red overlay composite</p>";
+    echo "<p><strong>Next step:</strong> Run <a href='composeRadar.php?zoom={$config['zoom']}&mode=tiled'>composeRadar.php</a> to create the red overlay composite</p>";
     echo "<br>";
 }
 

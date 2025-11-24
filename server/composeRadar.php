@@ -11,14 +11,21 @@
 // Configuration
 $config = [
     'zoom' => 7,
+    'mode' => 'simple', // 'simple' or 'tiled' - which download method was used
     'input_base_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'radar_output',
     'output_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'radar_output' . DIRECTORY_SEPARATOR . 'composite',
-    'num_frames' => 4, // Number of most recent frames to composite
+    'num_frames' => 2, // Number of most recent frames to composite
 ];
 
-// Get zoom from URL
+// Get parameters from URL
 if (isset($_GET['zoom'])) {
     $config['zoom'] = intval($_GET['zoom']);
+}
+if (isset($_GET['mode'])) {
+    $mode = $_GET['mode'];
+    if (in_array($mode, ['simple', 'tiled'])) {
+        $config['mode'] = $mode;
+    }
 }
 
 // Check if running via web or CLI
@@ -34,26 +41,68 @@ if (!extension_loaded('imagick')) {
     die("ERROR: Imagick extension is not loaded.\n");
 }
 
+// Display configuration
+echo "<h2>Configuration</h2>\n";
+echo "Mode: {$config['mode']}\n";
+if ($isWeb) echo "<br>";
+echo "Zoom level: {$config['zoom']}\n";
+if ($isWeb) echo "<br>";
+echo "Frames to composite: {$config['num_frames']}\n";
+if ($isWeb) echo "<br><br>";
+
 // Create output directory
 if (!is_dir($config['output_dir'])) {
     mkdir($config['output_dir'], 0755, true);
 }
 
-// Find input images
-$inputDir = $config['input_base_dir'] . DIRECTORY_SEPARATOR . 'zoom_' . $config['zoom'];
+// Find input images based on mode
+if ($config['mode'] === 'simple') {
+    $inputDir = $config['input_base_dir'] . DIRECTORY_SEPARATOR . 'simple';
+    $downloadScript = 'downloadRadarSimple.php';
+} else {
+    $inputDir = $config['input_base_dir'] . DIRECTORY_SEPARATOR . 'zoom_' . $config['zoom'];
+    $downloadScript = 'downloadRadarMultiple.php';
+}
+
 if (!is_dir($inputDir)) {
-    die("ERROR: Input directory not found: $inputDir\nRun downloadRadarMultiple.php first.\n");
+    die("ERROR: Input directory not found: $inputDir\nRun $downloadScript first.\n");
 }
 
 // Get all PNG files, sorted by timestamp (filename)
-$files = glob($inputDir . DIRECTORY_SEPARATOR . '*.png');
+if ($config['mode'] === 'simple') {
+    // Simple mode: radar_{timestamp}_z{zoom}.png
+    $files = glob($inputDir . DIRECTORY_SEPARATOR . 'radar_*_z' . $config['zoom'] . '.png');
+} else {
+    // Tiled mode: {timestamp}.png
+    $files = glob($inputDir . DIRECTORY_SEPARATOR . '*.png');
+}
+
 if (empty($files)) {
     die("ERROR: No images found in $inputDir\n");
 }
 
+/**
+ * Extract timestamp from filename based on mode
+ */
+function extractTimestamp($filename, $mode) {
+    $basename = basename($filename, '.png');
+    if ($mode === 'simple') {
+        // Simple mode: radar_{timestamp}_z{zoom}.png
+        if (preg_match('/^radar_(\d+)_z\d+$/', $basename, $matches)) {
+            return intval($matches[1]);
+        }
+    } else {
+        // Tiled mode: {timestamp}.png
+        return intval($basename);
+    }
+    return 0;
+}
+
 // Sort by timestamp (newest first)
-usort($files, function($a, $b) {
-    return basename($b) <=> basename($a);
+usort($files, function($a, $b) use ($config) {
+    $timestampA = extractTimestamp($a, $config['mode']);
+    $timestampB = extractTimestamp($b, $config['mode']);
+    return $timestampB <=> $timestampA;
 });
 
 // Take only the number of frames we need
@@ -67,8 +116,9 @@ echo "<h2>Found " . count($files) . " images</h2>\n";
 if ($isWeb) echo "<br>";
 
 foreach ($files as $idx => $file) {
-    $timestamp = basename($file, '.png');
-    echo ($idx + 1) . ". " . date('Y-m-d H:i:s', $timestamp) . " UTC ($timestamp.png)\n";
+    $timestamp = extractTimestamp($file, $config['mode']);
+    $displayName = basename($file);
+    echo ($idx + 1) . ". " . date('Y-m-d H:i:s', $timestamp) . " UTC ($displayName)\n";
     if ($isWeb) echo "<br>";
 }
 
@@ -76,24 +126,24 @@ echo "\n";
 if ($isWeb) echo "<br>";
 
 /**
- * Convert image to red while preserving transparency and intensity
+ * Convert image to pure red (#FF0000) while preserving transparency
  */
 function convertToRed($imagick) {
-    // Clone the alpha channel
-    $alphaChannel = clone $imagick;
-    $alphaChannel->separateImageChannel(Imagick::CHANNEL_ALPHA);
+    // Save the alpha channel (transparency mask - where radar data exists)
+    $alpha = clone $imagick;
+    $alpha->separateImageChannel(Imagick::CHANNEL_ALPHA);
 
-    // Convert to grayscale to get intensity
-    $imagick->transformImageColorspace(Imagick::COLORSPACE_GRAY);
+    // Get image dimensions
+    $width = $imagick->getImageWidth();
+    $height = $imagick->getImageHeight();
 
-    // Create red version: keep intensity in red channel, zero out green and blue
-    $imagick->levelImage(0, 1.0, 65535, Imagick::CHANNEL_RED);
-    $imagick->evaluateImage(Imagick::EVALUATE_MULTIPLY, 0, Imagick::CHANNEL_GREEN);
-    $imagick->evaluateImage(Imagick::EVALUATE_MULTIPLY, 0, Imagick::CHANNEL_BLUE);
+    // Create a new solid red image
+    $imagick->newImage($width, $height, '#FF0000');
+    $imagick->setImageFormat('png');
 
-    // Restore alpha channel
-    $imagick->compositeImage($alphaChannel, Imagick::COMPOSITE_COPYOPACITY, 0, 0);
-    $alphaChannel->destroy();
+    // Apply the saved alpha channel (transparent where no radar, opaque where radar exists)
+    $imagick->compositeImage($alpha, Imagick::COMPOSITE_COPYOPACITY, 0, 0);
+    $alpha->destroy();
 
     return $imagick;
 }
@@ -128,7 +178,7 @@ try {
         $opacity = 100 - ($reverseIndex * $opacityStep);
         $opacityPercent = round($opacity);
 
-        $timestamp = basename($filepath, '.png');
+        $timestamp = extractTimestamp($filepath, $config['mode']);
         echo "Layer " . ($numImages - $index) . "/{$numImages}: " . date('H:i', $timestamp) . " - Opacity: {$opacityPercent}%\n";
         if ($isWeb) echo "<br>";
 
@@ -153,7 +203,7 @@ try {
     }
 
     // Save composite
-    $outputFilename = 'composite_zoom_' . $config['zoom'] . '_' . time() . '.png';
+    $outputFilename = 'composite_' . $config['mode'] . '_zoom_' . $config['zoom'] . '_' . time() . '.png';
     $outputPath = $config['output_dir'] . DIRECTORY_SEPARATOR . $outputFilename;
 
     $composite->writeImage($outputPath);
@@ -175,7 +225,7 @@ try {
         echo "<h2>Result</h2>";
         echo "<p>Red overlay showing weather movement (brightest = most recent)</p>";
         echo "<a href='$relativePath' target='_blank'>View full size</a><br><br>";
-        echo "<img src='$relativePath' style='max-width: 100%; border: 1px solid #ccc; background: repeating-linear-gradient(45deg, #ccc 0, #ccc 10px, #fff 10px, #fff 20px);'>";
+        echo "<img src='$relativePath' style='max-width: 100%; border: 1px solid #ccc;'>";
     }
 
 } catch (Exception $e) {
