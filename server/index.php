@@ -297,7 +297,98 @@ try {
     if ($debug) echo "<h2>Step 6: Rotating 90°</h2>";
     $image->rotateImage(new ImagickPixel('white'), 90);
     if ($debug) echo "✓ Rotated<br><br>";
-*/
+    */
+
+    // Add UI overlay
+    if ($debug) echo "<h2>Step 6: Adding UI Overlay</h2>";
+
+    // Font paths
+    $fontDDIN = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'D-DIN.ttf';
+    $fontDDINBold = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'DINNextLTPro-Medium.ttf';
+    $fontWeatherIcons = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'weathericons-regular-webfont.ttf';
+
+    // Bottom right: Red rounded rectangle with weather icon and temperature
+    $rectWidth = 50;
+    $rectHeight = 100;
+    $rectX = 10;
+    $rectY = $mapHeight - $rectHeight - 10;
+    $cornerRadius = $rectWidth/2;  // More rounded for pill shape
+
+    $draw = new ImagickDraw();
+
+    // Draw rounded rectangle (red fill)
+    $draw->setFillColor('#FF0000');
+    $draw->setStrokeWidth(0);
+    $draw->roundRectangle(
+        $rectX, $rectY,
+        $rectX + $rectWidth, $rectY + $rectHeight,
+        $cornerRadius, $cornerRadius
+    );
+    $image->drawImage($draw);
+
+    // Draw weather icon at top (using weathericons font)
+    // Icon: wi_rain_mix (&#xf017;) - rain/snow mix
+    $drawIcon = new ImagickDraw();
+    $drawIcon->setFillColor('#FFFFFF');  // White icon
+    $drawIcon->setFont($fontWeatherIcons);
+    $drawIcon->setFontSize(32);
+    $drawIcon->setGravity(Imagick::GRAVITY_NORTHWEST);
+    $weatherIcon = html_entity_decode('&#xf017;', ENT_NOQUOTES, 'UTF-8');  // wi_rain_mix
+    $image->annotateImage($drawIcon, $rectX + 8, $rectY, 0, $weatherIcon);
+
+    // Draw temperature text at bottom (using D-DIN font)
+    $drawTemp = new ImagickDraw();
+    $drawTemp->setFillColor('#ffffff');  // White text
+    $drawTemp->setFont($fontDDIN);
+    $drawTemp->setFontSize(30);
+    $drawTemp->setGravity(Imagick::GRAVITY_NORTHWEST);
+    $drawTemp->setTextAlignment(Imagick::ALIGN_CENTER);
+    $image->annotateImage($drawTemp, $rectX+$rectWidth/2, $rectY + $rectHeight-15, 0, '35');
+
+
+    $draw->destroy();
+
+
+    
+// Bottom right: Red rounded rectangle with weather icon and temperature
+    $rectWidth = 50;
+    $rectHeight = 20;
+    $rectX = 10;
+    $rectY = 10;
+    $cornerRadius = $rectHeight/2;  // More rounded for pill shape
+
+    $draw = new ImagickDraw();
+    $draw->setFillColor('#cbcbcbff');
+    $draw->setStrokeWidth(0);
+    $draw->roundRectangle(
+        $rectX, $rectY,
+        $rectX + $rectWidth, $rectY + $rectHeight,
+        $cornerRadius, $cornerRadius
+    );
+    $image->drawImage($draw);
+
+
+        // Draw temperature text at bottom (using D-DIN font)
+    $drawTempHigh = new ImagickDraw();
+    $drawTempHigh->setFillColor('#000000ff');  // White text
+    $drawTempHigh->setFont($fontDDINBold);
+    $drawTempHigh->setFontSize(12);
+    $drawTempHigh->setGravity(Imagick::GRAVITY_NORTHWEST);
+    $drawTempHigh->setTextAlignment(Imagick::ALIGN_CENTER);
+    $image->annotateImage($drawTempHigh, $rectX+$rectWidth/2, $rectY + $rectHeight/2+5, 0, '13:20');
+
+
+    if ($debug) {
+        echo "✓ UI overlay added<br>";
+        echo "- Red rounded rectangle at bottom right<br>";
+        echo "- Weather icon (rain/snow) in white<br>";
+        echo "- Temperature '18°' in white using D-DIN font<br>";
+
+        $debugUIPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_ui_overlay_z{$zoom}.png";
+        $image->writeImage($debugUIPath);
+        echo "<br><img src='cache/radar/debug_ui_overlay_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
+
     // Convert to 3-color palette
     if ($debug) echo "<h2>Step 7: Converting to 3-Color Palette</h2>";
     create3ColorPalette($image);
