@@ -314,7 +314,8 @@ function drawWeatherWidget($image, $weatherData, $fonts, $debug = false) {
 
     $draw = new ImagickDraw();
     $draw->setFillColor('#FF0000');
-    $draw->setStrokeWidth(0);
+    $draw->setStrokeColor('#000000ff');
+    $draw->setStrokeWidth(1);
     $draw->roundRectangle(
         $rectX, $rectY,
         $rectX + $rectWidth, $rectY + $rectHeight,
