@@ -225,6 +225,153 @@ function create3ColorPalette($imagick) {
     $palette->destroy();
 }
 
+/**
+ * Draw a smooth bezier chart
+ * @param Imagick $image The image to draw on
+ * @param int $x Starting X coordinate
+ * @param int $y Starting Y coordinate (top of chart)
+ * @param int $width Width of the chart
+ * @param int $height Height of the chart
+ * @param array $data Array of 12 values (0-3) representing data points
+ * @param string $fontPath Optional path to font for time labels
+ * @return bool Success status
+ */
+function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
+    // Validate data (should have 12 points)
+    if (count($data) != 12) {
+        return false;
+    }
+
+    $draw = new ImagickDraw();
+    $draw->setStrokeColor('#FF0000');  // Red line
+    $draw->setStrokeWidth(3);
+    $draw->setFillColor('#d7d7d7ff');
+    $draw->setFillOpacity(0.2);  // No fill, just the line
+    $draw->setStrokeAntialias(false);
+    $draw->setStrokeLineJoin(Imagick::LINEJOIN_ROUND);
+
+    // Calculate point positions
+    // 12 points = 11 intervals horizontally (0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55 min)
+    // 4 levels (0-3) = 3 intervals vertically
+    $stepX = $width / 11;
+    $stepY = $height / 3;
+
+    // Store main points for axis graduations
+    $mainPoints = [];
+
+    // Create interpolated points for smoother curve
+    $coordinates = [];
+    $smoothness = 10; // Number of interpolation points between each data point
+
+    for ($i = 0; $i < 12; $i++) {
+        $pointX = $x + ($i * $stepX);
+        // Invert Y so higher values are at the top
+        $pointY = $y + $height - ($data[$i] * $stepY);
+
+        // Store main point
+        $mainPoints[] = ['x' => $pointX, 'y' => $pointY, 'index' => $i];
+
+        // Add main point
+        $coordinates[] = ['x' => $pointX, 'y' => $pointY];
+
+        // Add interpolated points for smoothness (except after last point)
+        if ($i < 11) {
+            $nextPointX = $x + (($i + 1) * $stepX);
+            $nextPointY = $y + $height - ($data[$i + 1] * $stepY);
+
+            for ($j = 1; $j <= $smoothness; $j++) {
+                $t = $j / ($smoothness + 1);
+                $interpX = $pointX + ($nextPointX - $pointX) * $t;
+                $interpY = $pointY + ($nextPointY - $pointY) * $t;
+                $coordinates[] = ['x' => $interpX, 'y' => $interpY];
+            }
+        }
+    }
+
+ 
+    // Draw horizontal axis graduations
+    $axisY = $y + $height-8;
+    $tickHeight = 5;
+    $shadowOffset = 1;  // Shadow offset in pixels
+
+    // Draw tick shadows first
+    $shadowDraw = new ImagickDraw();
+    $shadowDraw->setStrokeColor('#000000');  // Black shadow
+    $shadowDraw->setStrokeWidth(1);
+
+    for ($i = 0; $i < 12; $i++) {
+        $tickX = $x + ($i * $stepX);
+        $shadowDraw->line($tickX + $shadowOffset, $axisY + $shadowOffset,
+                         $tickX + $shadowOffset, $axisY + $tickHeight + $shadowOffset);
+    }
+
+    $image->drawImage($shadowDraw);
+    $shadowDraw->destroy();
+
+    // Draw actual tick marks on top
+    $axisDraw = new ImagickDraw();
+    $axisDraw->setStrokeColor('#ffffffff');  // White ticks
+    $axisDraw->setStrokeWidth(1);
+
+    for ($i = 0; $i < 12; $i++) {
+        $tickX = $x + ($i * $stepX);
+        $axisDraw->line($tickX, $axisY, $tickX, $axisY + $tickHeight);
+    }
+
+    $image->drawImage($axisDraw);
+    $axisDraw->destroy();
+
+    // Draw time labels at specific positions: 5min (index 1), 20min (index 4), 50min (index 10)
+    if ($fontPath && file_exists($fontPath)) {
+        $timeLabels = [
+            1 => '5min',   // Index 1 = 5 minutes
+            4 => '20min',  // Index 4 = 20 minutes
+            10 => '50min'  // Index 10 = 50 minutes
+        ];
+
+        // Draw text shadows first
+        $shadowLabel = new ImagickDraw();
+        $shadowLabel->setFont($fontPath);
+        $shadowLabel->setFontSize(8);
+        $shadowLabel->setFillColor('#000000');  // Black shadow
+        $shadowLabel->setTextAlignment(Imagick::ALIGN_CENTER);
+        $shadowLabel->setGravity(Imagick::GRAVITY_NORTHWEST);
+
+        foreach ($timeLabels as $index => $label) {
+            $labelX = $x + ($index * $stepX);
+            $labelY = $axisY + $tickHeight + 14;
+            $image->annotateImage($shadowLabel, $labelX + $shadowOffset, $labelY + $shadowOffset, 0, $label);
+        }
+
+        $shadowLabel->destroy();
+
+        // Draw actual text on top
+        $labelDraw = new ImagickDraw();
+        $labelDraw->setFont($fontPath);
+        $labelDraw->setFontSize(8);
+        $labelDraw->setFillColor('#ffffffff');  // White text
+        $labelDraw->setTextAlignment(Imagick::ALIGN_CENTER);
+        $labelDraw->setGravity(Imagick::GRAVITY_NORTHWEST);
+
+        foreach ($timeLabels as $index => $label) {
+            $labelX = $x + ($index * $stepX);
+            $labelY = $axisY + $tickHeight + 14;
+            $image->annotateImage($labelDraw, $labelX, $labelY, 0, $label);
+        }
+
+        $labelDraw->destroy();
+
+           // Draw smooth bezier curve through all points
+    $draw->bezier($coordinates);
+    $image->drawImage($draw);
+    $draw->destroy();
+
+        
+    }
+
+    return true;
+}
+
 // Main execution
 try {
     // Get radar composite (from cache or fresh download)
@@ -306,6 +453,7 @@ try {
     $fontDDIN = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'D-DIN.ttf';
     $fontDDINBold = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'DINNextLTPro-Medium.ttf';
     $fontWeatherIcons = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'weathericons-regular-webfont.ttf';
+    $fontPixel = __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'Minecraftia-Regular.ttf';
 
     // Bottom right: Red rounded rectangle with weather icon and temperature
     $rectWidth = 50;
@@ -358,7 +506,7 @@ try {
     $cornerRadius = $rectHeight/2;  // More rounded for pill shape
 
     $draw = new ImagickDraw();
-    $draw->setFillColor('#cbcbcbff');
+    $draw->setFillColor('#ccccccff');
     $draw->setStrokeWidth(0);
     $draw->roundRectangle(
         $rectX, $rectY,
@@ -370,10 +518,10 @@ try {
 
         // Draw temperature text at bottom (using D-DIN font)
     $drawTempHigh = new ImagickDraw();
-    $drawTempHigh->setFillColor('#000000ff');  // White text
     $drawTempHigh->setFont($fontDDINBold);
     $drawTempHigh->setFontSize(12);
-    $drawTempHigh->setGravity(Imagick::GRAVITY_NORTHWEST);
+    $drawTempHigh->setStrokeWidth(0);
+    $drawTempHigh->setFillColor('#000000');  // White text
     $drawTempHigh->setTextAlignment(Imagick::ALIGN_CENTER);
     $image->annotateImage($drawTempHigh, $rectX+$rectWidth/2, $rectY + $rectHeight/2+5, 0, '13:20');
 
@@ -387,6 +535,31 @@ try {
         $debugUIPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_ui_overlay_z{$zoom}.png";
         $image->writeImage($debugUIPath);
         echo "<br><img src='cache/radar/debug_ui_overlay_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
+
+    // Draw chart at bottom
+    if ($debug) echo "<h2>Step 6.5: Drawing Chart</h2>";
+
+    // Sample data: 12 values representing temperature/rainfall over 60 minutes (every 5 min)
+    $chartData = [0, 3, 1, 2, 0, 2, 2, 0, 0, 3, 0, 0];
+
+    $chartWidth = $mapWidth - 60;  // Leave margins on both sides
+    $chartHeight = 40;  // Height of chart area
+    // Position chart at bottom of image with margins
+    $chartX = 60;  // Left margin
+    $chartY = $mapHeight - $chartHeight - 10;  // Position from bottom
+
+    drawChart($image, $chartX, $chartY, $chartWidth, $chartHeight, $chartData, $fontPixel);
+
+    if ($debug) {
+        echo "✓ Chart drawn<br>";
+        echo "- Position: ({$chartX}, {$chartY})<br>";
+        echo "- Size: {$chartWidth}x{$chartHeight}<br>";
+        echo "- Data points: " . implode(', ', $chartData) . "<br>";
+
+        $debugChartPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_chart_z{$zoom}.png";
+        $image->writeImage($debugChartPath);
+        echo "<br><img src='cache/radar/debug_chart_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
     }
 
     // Convert to 3-color palette
