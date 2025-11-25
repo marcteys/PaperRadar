@@ -8,14 +8,18 @@
  * Convert image to pure red with transparency preserved
  */
 function convertToRed($imagick) {
-    $alpha = clone $imagick;
-    $alpha->separateImageChannel(Imagick::CHANNEL_ALPHA);
-    $width = $imagick->getImageWidth();
-    $height = $imagick->getImageHeight();
-    $imagick->newImage($width, $height, '#FF0000');
-    $imagick->setImageFormat('png');
-    $imagick->compositeImage($alpha, Imagick::COMPOSITE_COPYOPACITY, 0, 0);
-    $alpha->destroy();
+    // Ensure the image has an alpha channel
+    $imagick->setImageAlphaChannel(Imagick::ALPHACHANNEL_ACTIVATE);
+    $imagick->transformImageColorspace(Imagick::COLORSPACE_RGB);
+    // Convert all visible pixels to red while preserving alpha channel
+    // Set red channel to max, green and blue to 0
+    $imagick->evaluateImage(Imagick::EVALUATE_SET, 255, Imagick::CHANNEL_RED);
+    $imagick->evaluateImage(Imagick::EVALUATE_SET, 0, Imagick::CHANNEL_GREEN);
+    $imagick->evaluateImage(Imagick::EVALUATE_SET, 0, Imagick::CHANNEL_BLUE);
+    $color1 = new \ImagickPixel("rgb(255, 0, 0)");
+    $imagick->colorizeImage($color1, 1, true);
+//echo '<img src="data:image/jpg;base64,'.base64_encode($imagick->getImageBlob()).'" alt="" />';
+
     return $imagick;
 }
 
