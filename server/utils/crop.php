@@ -117,11 +117,40 @@ foreach ($files as $filename) {
         // Remove any remaining canvas/virtual pixels
         $imagick->setImagePage(0, 0, 0, 0);
 
-        // Save cropped image
+        // Resize to 400x300 with center cropping
+        $targetWidth = 400;
+        $targetHeight = 300;
+
+        // Calculate aspect ratios
+        $currentRatio = $newWidth / $newHeight;
+        $targetRatio = $targetWidth / $targetHeight;
+
+        if ($currentRatio > $targetRatio) {
+            // Image is wider - fit by height, crop width
+            $resizeHeight = $targetHeight;
+            $resizeWidth = (int)($resizeHeight * $currentRatio);
+        } else {
+            // Image is taller - fit by width, crop height
+            $resizeWidth = $targetWidth;
+            $resizeHeight = (int)($resizeWidth / $currentRatio);
+        }
+
+        // Resize image
+        $imagick->resizeImage($resizeWidth, $resizeHeight, Imagick::FILTER_LANCZOS, 1);
+
+        // Center crop to exact 400x300
+        if ($resizeWidth > $targetWidth || $resizeHeight > $targetHeight) {
+            $cropX = (int)(($resizeWidth - $targetWidth) / 2);
+            $cropY = (int)(($resizeHeight - $targetHeight) / 2);
+            $imagick->cropImage($targetWidth, $targetHeight, $cropX, $cropY);
+            $imagick->setImagePage(0, 0, 0, 0);
+        }
+
+        // Save processed image
         $imagick->writeImage($outputPath);
         $imagick->destroy();
 
-        echo "✓ Processed: $filename ({$width}x{$height} → {$newWidth}x{$newHeight})\n";
+        echo "✓ Processed: $filename ({$width}x{$height} → {$newWidth}x{$newHeight} → {$targetWidth}x{$targetHeight})\n";
         $processed++;
 
     } catch (Exception $e) {

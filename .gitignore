@@ -3,3 +3,7 @@ server/CLAUDE.md
 /interface
 
 *.blend1
+server/radar_tiles/
+server/radar_output/
+server/maps/
+server/cache/

@@ -1,190 +1,352 @@
 <?php
-// Check for debug mode
-$debugMode = isset($_GET['debug']) && $_GET['debug'] === 'true';
+/**
+ * Weather Radar E-Paper Display
+ * Serves radar overlay on map as 3-color BMP for e-paper display
+ *
+ * Usage: image-7.bmp (zoom level 7) or image.bmp (default zoom 7)
+ */
 
-if ($debugMode) {
-    error_reporting(E_ALL);
-    ini_set('display_errors', 1);
-    ini_set('display_startup_errors', 1);
+// Configuration
+$config = [
+    'lat' => 47.217,
+    'lon' => -1.5744,
+    'tile_size' => 512,
+    'time_offsets' => [0,-10,-30,-60],  // Number of frames = number of offsets
+    'radar_scale' => 0.8,  // Scale factor for radar overlay (0.8 = 80% of map size)
+    'map_index_difference' => 1,  // load map n+1
+    'radar_cache_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'radar',
+    'maps_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'maps' . DIRECTORY_SEPARATOR . 'cropped',
+    'api_url' => 'https://api.rainviewer.com/public/weather-maps.json',
+    'verify_ssl' => false,
+    'timeout' => 10,
+];
 
-    echo "<h1>Debug Mode</h1>";
-    // System info
-    /*
-    echo "<h2>System Information</h2>";
-   echo "PHP Version: " . phpversion() . "<br>";
-    echo "Server: " . $_SERVER['SERVER_SOFTWARE'] . "<br>";
+// Get parameters from URL
+$zoom = isset($_GET['zoom']) ? intval($_GET['zoom']) : 7;
+$zoom = max(1, min(15, $zoom));  // Clamp to 1-15
+$debug = isset($_GET['debug']) && $_GET['debug'] === 'true';
 
-    // Check Imagick
-    echo "<h2>Imagick Status</h2>";
-    if (extension_loaded('imagick')) {
-        echo "✓ Imagick extension is loaded<br>";
-        echo "Version: " . phpversion('imagick') . "<br>";
-    } else {
-        echo "<strong>✗ Imagick extension is NOT loaded - THIS IS THE PROBLEM!</strong><br>";
-        echo "You need to install php-imagick on your server<br>";
-    }
-*/
-    // Check files
-    echo "<h2>File Status</h2>";
-    $files = ['aa.png', 'tmp.bmp'];
-    foreach ($files as $file) {
-        if (file_exists($file)) {
-            echo "$file: EXISTS (" . filesize($file) . " bytes), ";
-            echo (is_readable($file) ? "readable" : "NOT readable") . ", ";
-            echo (is_writable($file) ? "writable" : "NOT writable") . "<br>";
-        } else {
-            echo "$file: <strong>DOES NOT EXIST</strong><br>";
-        }
-    }
-
-    // Check directory
-    echo "Current directory writable: " . (is_writable(__DIR__) ? "YES" : "<strong>NO - THIS IS A PROBLEM!</strong>") . "<br>";
-
-    // URL parameters
-    echo "<h2>URL Parameters</h2>";
-    echo "Number: " . (isset($_GET['number']) ? htmlspecialchars($_GET['number']) : 'not set') . "<br>";
-
-    // Try running the actual code
-    echo "<h2>Code Execution Test</h2>";
+// Ensure cache directory exists
+if (!is_dir($config['radar_cache_dir'])) {
+    mkdir($config['radar_cache_dir'], 0755, true);
 }
 
-ob_start();
+// Debug mode setup
+if ($debug) {
+    echo "<h1>Weather Radar Debug Mode</h1>";
+    echo "<h2>Configuration</h2>";
+    echo "Zoom level: {$zoom}<br>";
+    echo "Location: {$config['lat']}, {$config['lon']}<br>";
+    echo "Time offsets: " . implode(', ', $config['time_offsets']) . " minutes<br>";
+    echo "Radar scale: {$config['radar_scale']} (" . ($config['radar_scale'] * 100) . "% of map size)<br>";
+    echo "Cache dir: {$config['radar_cache_dir']}<br>";
+    echo "Maps dir: {$config['maps_dir']}<br><br>";
+    ob_implicit_flush(true);
+}
 
-try {
-    // Get the number parameter from URL
-    $number = isset($_GET['number']) ? $_GET['number'] : '';
-
-    if ($debugMode) echo "Step 1: Loading image...<br>";
-
-    // Check if Imagick is available
-    if (!extension_loaded('imagick')) {
-        throw new Exception('Imagick extension is not loaded. Install php-imagick on your server.');
+/**
+ * Fetch RainViewer API data
+ */
+function fetchRadarAPI($config) {
+    $ch = curl_init($config['api_url']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $config['timeout']);
+    if (!$config['verify_ssl']) {
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
     }
+    $data = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ($httpCode === 200 && $data) ? json_decode($data, true) : null;
+}
 
-    // Check if source file exists
-    if (!file_exists('aa.png')) {
-        throw new Exception('Source file aa.png not found in ' . __DIR__);
+/**
+ * Download single radar frame
+ */
+function downloadRadarFrame($timestamp, $config, $zoom) {
+    $url = "https://tilecache.rainviewer.com/v2/radar/{$timestamp}/{$config['tile_size']}/{$zoom}/{$config['lat']}/{$config['lon']}/1/1_1.png";
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $config['timeout']);
+    if (!$config['verify_ssl']) {
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
     }
+    $data = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ($httpCode === 200 && $data) ? $data : null;
+}
 
-    // Load weather.png
-    $imagick = new Imagick(realpath("aa.png"));
+/**
+ * Convert image to pure red with transparency preserved
+ */
+function convertToRed($imagick) {
+    $alpha = clone $imagick;
+    $alpha->separateImageChannel(Imagick::CHANNEL_ALPHA);
+    $width = $imagick->getImageWidth();
+    $height = $imagick->getImageHeight();
+    $imagick->newImage($width, $height, '#FF0000');
+    $imagick->setImageFormat('png');
+    $imagick->compositeImage($alpha, Imagick::COMPOSITE_COPYOPACITY, 0, 0);
+    $alpha->destroy();
+    return $imagick;
+}
 
-    if ($debugMode) echo "✓ Image loaded: " . $imagick->getImageWidth() . "x" . $imagick->getImageHeight() . "<br>";
+/**
+ * Get or create cached radar composite
+ */
+function getRadarComposite($config, $zoom, $debug = false) {
+    $cacheFile = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "composite_z{$zoom}.png";
 
-    // If number parameter is provided, draw it in the center
-    if ($number !== '') {
-        if ($debugMode) echo "Step 2: Drawing number '$number'...<br>";
+    if ($debug) echo "<h2>Step 1: Fetching Radar Data</h2>";
 
-        $draw = new ImagickDraw();
+    // Fetch fresh radar data
+    $apiData = fetchRadarAPI($config);
+    if (!$apiData) {
+        if ($debug) echo "✗ Failed to fetch API data<br>";
+        return null;
+    }
+    if ($debug) echo "✓ API data fetched successfully<br>";
 
-        // Set font properties for large text
-        $draw->setFillColor(new ImagickPixel('#FF0000')); // Red text
-        // Note: Font might not be available on all servers, comment out if causing issues
-        try {
-            $draw->setFont('Arial');
-        } catch (Exception $e) {
-            // If Arial not available, continue without setting font (will use default)
-            if ($debugMode) echo "Warning: Arial font not available, using default<br>";
+    $radarFrames = array_merge(
+        $apiData['radar']['past'] ?? [],
+        $apiData['radar']['nowcast'] ?? []
+    );
+    if (empty($radarFrames)) {
+        if ($debug) echo "✗ No radar frames available<br>";
+        return null;
+    }
+    if ($debug) echo "✓ Found " . count($radarFrames) . " available frames<br><br>";
+
+    // Find frames for time offsets
+    if ($debug) echo "<h2>Step 2: Downloading Radar Frames</h2>";
+    $frames = [];
+    foreach ($config['time_offsets'] as $idx => $offsetMinutes) {
+        $targetTime = time() + ($offsetMinutes * 60);
+        $closest = null;
+        $closestDiff = PHP_INT_MAX;
+        foreach ($radarFrames as $frame) {
+            $diff = abs($frame['time'] - $targetTime);
+            if ($diff < $closestDiff) {
+                $closestDiff = $diff;
+                $closest = $frame;
+            }
         }
-        $draw->setFontSize(120); // Large font size
-        $draw->setFontWeight(700); // Bold
-        $draw->setGravity(Imagick::GRAVITY_CENTER); // Center alignment
-
-        // Draw the number in the center
-        $imagick->annotateImage($draw, 0, 0, 0, $number);
-
-        if ($debugMode) echo "✓ Number drawn<br>";
+        if ($closest) {
+            $label = $offsetMinutes == 0 ? 'Latest' : $offsetMinutes . ' min';
+            if ($debug) echo "Frame " . ($idx + 1) . " ($label): " . date('H:i:s', $closest['time']) . "... ";
+            $data = downloadRadarFrame($closest['time'], $config, $zoom);
+            if ($data) {
+                $frames[] = ['data' => $data, 'time' => $closest['time'], 'offset' => $offsetMinutes];
+                if ($debug) echo "✓<br>";
+            } else {
+                if ($debug) echo "✗<br>";
+            }
+        }
     }
 
-    if ($debugMode) echo "Step 3: Processing image (3-color palette)...<br>";
+    if (empty($frames)) {
+        if ($debug) echo "✗ No frames downloaded<br>";
+        return null;
+    }
+    if ($debug) echo "<br>";
 
-    // Create a 3-color palette: white (#FFFFFF), red (#FF0000), black (#000000)
-    // Create palette using drawing instead of setImagePixelColor (which isn't available in older versions)
+    // Create composite
+    if ($debug) echo "<h2>Step 3: Creating Red Overlay Composite</h2>";
+    $firstImg = new Imagick();
+    $firstImg->readImageBlob($frames[0]['data']);
+    $width = $firstImg->getImageWidth();
+    $height = $firstImg->getImageHeight();
+    $firstImg->destroy();
+
+    if ($debug) echo "Canvas size: {$width}x{$height}<br>";
+
+    $composite = new Imagick();
+    $composite->newImage($width, $height, new ImagickPixel('transparent'));
+    $composite->setImageFormat('png');
+    $composite->setImageAlphaChannel(Imagick::ALPHACHANNEL_ACTIVATE);
+
+    // Layer frames with opacity gradient (newest=100%, oldest=20%)
+    $numFrames = count($frames);
+    $opacityStep = ($numFrames > 1) ? ((100 - 20) / ($numFrames - 1) ) : 0;
+
+    foreach (array_reverse($frames) as $index => $frame) {
+        $layer = new Imagick();
+        $layer->readImageBlob($frame['data']);
+        $layer->setImageAlphaChannel(Imagick::ALPHACHANNEL_ACTIVATE);
+
+        convertToRed($layer);
+
+        $opacity = 20 + ($index * $opacityStep);
+        $opacityPercent = round($opacity);
+        if ($debug) {
+            $label = $frame['offset'] == 0 ? 'Latest' : $frame['offset'] . 'min';
+            echo "Layer " . ($index + 1) . ": $label (opacity: {$opacityPercent}%)<br>";
+        }
+
+        if ($opacity < 100) {
+            $layer->evaluateImage(Imagick::EVALUATE_MULTIPLY, $opacity / 100, Imagick::CHANNEL_ALPHA);
+        }
+
+        $composite->compositeImage($layer, Imagick::COMPOSITE_OVER, 0, 0);
+        $layer->destroy();
+    }
+
+    // Save to cache
+    $composite->writeImage($cacheFile);
+
+    // Debug: save composite image
+    if ($debug) {
+        $debugPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_composite_z{$zoom}.png";
+        $composite->writeImage($debugPath);
+        echo "<br><strong>Radar composite created</strong><br>";
+        echo "<img src='cache/radar/debug_composite_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
+
+    return $composite;
+}
+
+/**
+ * Create 3-color palette (black, white, red)
+ */
+function create3ColorPalette($imagick) {
     $palette = new Imagick();
     $palette->newImage(3, 1, 'white');
-
-    // Draw each color as a 1x1 pixel
     $draw = new ImagickDraw();
-
-    // Draw red pixel at position 1
     $draw->setFillColor('#FF0000');
     $draw->point(1, 0);
     $palette->drawImage($draw);
-
-    // Draw black pixel at position 2
     $draw->setFillColor('#000000');
     $draw->point(2, 0);
     $palette->drawImage($draw);
-
-    // Remap image to our 3-color palette with Floyd-Steinberg dithering
     $imagick->remapImage($palette, Imagick::DITHERMETHOD_FLOYDSTEINBERG);
+    $palette->destroy();
+}
 
-    if ($debugMode) echo "✓ 3-color palette applied<br>";
+// Main execution
+try {
+    // Get radar composite (from cache or fresh download)
+    $radarOverlay = getRadarComposite($config, $zoom, $debug);
 
-    if ($debugMode) echo "Step 4: Converting to BMP format...<br>";
-
-    // Set format to BMP first
-    $imagick->setImageFormat('bmp3');  // BMP3 format for better compatibility
-
-    // Quantize to 3 colors (indexed color)
-    $imagick->quantizeImage(3, Imagick::COLORSPACE_RGB, 0, true, false);
-
-    // Force to palette/indexed color type
-    $imagick->setImageType(Imagick::IMGTYPE_PALETTE);
-
-    // Set depth to 4 bits
-    $imagick->setImageDepth(4);
-
-    // Strip metadata
-    $imagick->stripImage();
-
-    if ($debugMode) {
-        echo "✓ Converted to BMP<br>";
-        echo "Image depth: " . $imagick->getImageDepth() . " bits<br>";
-        echo "Image type: " . $imagick->getImageType() . "<br>";
-        echo "Image colors: " . $imagick->getImageColors() . "<br>";
-        echo "Image format: " . $imagick->getImageFormat() . "<br>";
+    // Load base map
+    if ($debug) echo "<h2>Step 4: Loading Base Map</h2>";
+    $mapToLoad = $zoom + $config['map_index_difference'];
+    $mapPath = $config['maps_dir'] . DIRECTORY_SEPARATOR . "{$mapToLoad}.png";
+    if (!file_exists($mapPath)) {
+        throw new Exception("Map not found for zoom level {$mapToLoad}");
     }
 
-    if ($debugMode) echo "Step 5: Writing temporary file...<br>";
+    $image = new Imagick($mapPath);
+    $mapWidth = $image->getImageWidth();
+    $mapHeight = $image->getImageHeight();
+    if ($debug) echo "Map loaded: {$mapWidth}x{$mapHeight}<br>";
 
-    // Write to temporary file
-    $tmpPath = dirname(__FILE__) . DIRECTORY_SEPARATOR . "tmp.bmp";
-    $imagick->writeImage($tmpPath);
+    // Enhance contrast and darken map for better red overlay visibility
+    if ($debug) echo "Enhancing map contrast...<br>";
+    $image->transformImageColorspace(Imagick::COLORSPACE_GRAY);  // Convert to grayscale
+    $image->brightnessContrastImage(-20, 20);  // Darken (-30 brightness) and increase contrast (+40)
+    $image->normalizeImage();  // Normalize for better contrast distribution
+    $image->transformImageColorspace(Imagick::COLORSPACE_RGB);  // Convert to grayscale
 
-    if ($debugMode) {
-        echo "✓ File written: $tmpPath (" . filesize($tmpPath) . " bytes)<br>";
-        echo "<h2>SUCCESS!</h2>";
-        echo "<img src='tmp.bmp'>";
-        echo "<br><strong>To see the actual image, remove ?debug=true from the URL</strong><br>";
+    if ($debug) {
+        $debugMapPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_map_enhanced_z{$zoom}.png";
+        $image->writeImage($debugMapPath);
+        echo "✓ Map enhanced (grayscale + high contrast)<br>";
+        echo "<img src='cache/radar/debug_map_enhanced_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
+
+    // Composite radar on map (center-aligned)
+    if ($debug) echo "<h2>Step 5: Compositing Radar on Map</h2>";
+    if ($radarOverlay) {
+        $radarWidth = $radarOverlay->getImageWidth();
+        $radarHeight = $radarOverlay->getImageHeight();
+
+        if ($debug) echo "Original radar size: {$radarWidth}x{$radarHeight}<br>";
+
+        // Scale radar by configured factor
+        $scaledWidth = (int)($radarWidth * $config['radar_scale']);
+        $scaledHeight = (int)($radarHeight * $config['radar_scale']);
+        $radarOverlay->resizeImage($scaledWidth, $scaledHeight, Imagick::FILTER_POINT, 1);
+
+        if ($debug) echo "Scaled radar to: {$scaledWidth}x{$scaledHeight} ({$config['radar_scale']}x map size)<br>";
+
+        // Center the scaled radar on the map
+        $offsetX = (int)(($mapWidth - $scaledWidth) / 2);
+        $offsetY = (int)(($mapHeight - $scaledHeight) / 2);
+
+        if ($debug) echo "Center offset: X={$offsetX}, Y={$offsetY}<br>";
+
+        $image->compositeImage($radarOverlay, Imagick::COMPOSITE_OVER, $offsetX, $offsetY);
+        $radarOverlay->destroy();
+
+        // Debug: save map+radar composite
+        if ($debug) {
+            $debugPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_map_radar_z{$zoom}.png";
+            $image->writeImage($debugPath);
+            echo "<br><strong>Map + Radar composite</strong><br>";
+            echo "<img src='cache/radar/debug_map_radar_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+        }
+    } else {
+        if ($debug) echo "No radar data available<br><br>";
+    }
+
+    /*
+    // Rotate 90 degrees for e-paper orientation
+    if ($debug) echo "<h2>Step 6: Rotating 90°</h2>";
+    $image->rotateImage(new ImagickPixel('white'), 90);
+    if ($debug) echo "✓ Rotated<br><br>";
+*/
+    // Convert to 3-color palette
+    if ($debug) echo "<h2>Step 7: Converting to 3-Color Palette</h2>";
+    create3ColorPalette($image);
+    if ($debug) echo "✓ Converted to black/white/red palette<br><br>";
+
+    // Convert to BMP
+    if ($debug) echo "<h2>Step 8: Converting to BMP Format</h2>";
+    $image->setImageFormat('bmp3');
+    $image->quantizeImage(3, Imagick::COLORSPACE_RGB, 0, true, false);
+    $image->setImageType(Imagick::IMGTYPE_PALETTE);
+    $image->setImageDepth(4);
+    $image->stripImage();
+    if ($debug) {
+        echo "Format: " . $image->getImageFormat() . "<br>";
+        echo "Depth: " . $image->getImageDepth() . " bits<br>";
+        echo "Colors: " . $image->getImageColors() . "<br><br>";
+    }
+
+    // Debug mode: save and display final image
+    if ($debug) {
+        $debugPath = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "debug_final_z{$zoom}.bmp";
+        $image->writeImage($debugPath);
+        echo "<h2>Final BMP Output</h2>";
+        echo "<img src='cache/radar/debug_final_z{$zoom}.bmp' style='max-width:500px; border:1px solid #ccc;'><br>";
+        echo "<br><strong>Debug complete!</strong> Remove ?debug=true to get BMP output.<br>";
+        $image->destroy();
         exit;
     }
 
-    // Send headers and output
+    // Output BMP
     header('Content-Type: image/bmp');
-    header('Content-Length: ' . filesize(realpath('tmp.bmp')));
-    echo file_get_contents('tmp.bmp');
-
-    ob_flush();
-    exit;
+    header('Content-Length: ' . $image->getImageLength());
+    echo $image->getImageBlob();
+    $image->destroy();
 
 } catch (Exception $e) {
-    // Clear output buffer
-    ob_end_clean();
-
-    if ($debugMode) {
-        // Show detailed error in debug mode
-        echo "<h2 style='color: red;'>ERROR FOUND!</h2>";
-        echo "<strong>Error Message:</strong> " . htmlspecialchars($e->getMessage()) . "<br>";
-        echo "<strong>File:</strong> " . htmlspecialchars($e->getFile()) . "<br>";
-        echo "<strong>Line:</strong> " . $e->getLine() . "<br>";
+    if ($debug) {
+        echo "<br><br><h2 style='color:red;'>❌ Error</h2>";
+        echo "<p><strong>Message:</strong> " . htmlspecialchars($e->getMessage()) . "</p>";
+        echo "<p><strong>File:</strong> " . $e->getFile() . ":" . $e->getLine() . "</p>";
         echo "<pre>" . htmlspecialchars($e->getTraceAsString()) . "</pre>";
-    } else {
-        // In production, show plain text error
-        header('Content-Type: text/plain', true, 500);
-        echo "Error: " . $e->getMessage() . "\n";
-        echo "Add ?debug=true to the URL for detailed debugging information";
+        exit;
     }
-    exit;
+    // Serve error image (simple white BMP)
+    $error = new Imagick();
+    $error->newImage(300, 400, 'white');
+    $error->setImageFormat('bmp3');
+    header('Content-Type: image/bmp');
+    echo $error->getImageBlob();
+    $error->destroy();
 }
 ?>
