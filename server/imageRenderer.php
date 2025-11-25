@@ -157,7 +157,7 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
 /**
  * Create radar composite from frames
  */
-function createRadarComposite($frames, $opacityLevels, $debug = false) {
+function createRadarComposite($frames, $opacityLevels, $cacheDir, $zoom, $debug = false) {
     if (empty($frames)) {
         return null;
     }
@@ -200,7 +200,12 @@ function createRadarComposite($frames, $opacityLevels, $debug = false) {
         $layer->destroy();
     }
 
-    if ($debug) echo "<br><strong>Radar composite created</strong><br><br>";
+    if ($debug) {
+        echo "<br>✓ Radar composite created<br>";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_4_radar_composite_z{$zoom}.png";
+        $composite->writeImage($debugPath);
+        echo "<img src='cache/radar/debug_4_radar_composite_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
 
     return $composite;
 }
@@ -240,7 +245,7 @@ function loadAndEnhanceMap($mapPath, $cacheDir, $zoom, $debug = false) {
 /**
  * Composite radar on map
  */
-function compositeRadarOnMap($image, $radarOverlay, $config, $debug = false) {
+function compositeRadarOnMap($image, $radarOverlay, $config, $cacheDir, $zoom, $debug = false) {
     if ($debug) echo "<h2>Step 6: Compositing Radar on Map</h2>";
 
     if (!$radarOverlay) {
@@ -266,9 +271,16 @@ function compositeRadarOnMap($image, $radarOverlay, $config, $debug = false) {
     $offsetX = (int)(($mapWidth - $scaledWidth) / 2);
     $offsetY = (int)(($mapHeight - $scaledHeight) / 2);
 
-    if ($debug) echo "Center offset: X={$offsetX}, Y={$offsetY}<br><br>";
+    if ($debug) echo "Center offset: X={$offsetX}, Y={$offsetY}<br>";
 
     $image->compositeImage($radarOverlay, Imagick::COMPOSITE_OVER, $offsetX, $offsetY);
+
+    if ($debug) {
+        echo "✓ Radar composited on map<br>";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_6_map_with_radar_z{$zoom}.png";
+        $image->writeImage($debugPath);
+        echo "<img src='cache/radar/debug_6_map_with_radar_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
 }
 
 /**
@@ -365,16 +377,18 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
         'pixel' => __DIR__ . DIRECTORY_SEPARATOR . 'fonts' . DIRECTORY_SEPARATOR . 'Minecraftia-Regular.ttf',
     ];
 
+    $cacheDir = $config['radar_cache_dir'];
+
     // Create radar composite
-    $radarOverlay = createRadarComposite($data['radar']['frames'], $data['radar']['opacity_levels'], $debug);
+    $radarOverlay = createRadarComposite($data['radar']['frames'], $data['radar']['opacity_levels'], $cacheDir, $zoom, $debug);
 
     // Load and enhance map
     $mapToLoad = $zoom + $config['map_index_difference'];
-    $mapPath = $config['maps_dir'] . DIRECTORY_SEPARATOR . $config['style'] . DIRECTORY_SEPARATOR .  "cropped". DIRECTORY_SEPARATOR . "{$mapToLoad}.png";
-    $image = loadAndEnhanceMap($mapPath, $debug);
+    $mapPath = $config['maps_dir'] . DIRECTORY_SEPARATOR . $config['style'] . DIRECTORY_SEPARATOR . "cropped" . DIRECTORY_SEPARATOR . "{$mapToLoad}.png";
+    $image = loadAndEnhanceMap($mapPath, $cacheDir, $zoom, $debug);
 
     // Composite radar on map
-    compositeRadarOnMap($image, $radarOverlay, $config, $debug);
+    compositeRadarOnMap($image, $radarOverlay, $config, $cacheDir, $zoom, $debug);
     if ($radarOverlay) {
         $radarOverlay->destroy();
     }
@@ -383,7 +397,13 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
     if ($debug) echo "<h2>Step 7: Adding UI Overlay</h2>";
     drawWeatherWidget($image, $data['weather'], $fonts, $debug);
     drawTimeWidget($image, $data['weather']['time'], $fonts, $debug);
-    if ($debug) echo "✓ UI overlay added<br><br>";
+
+    if ($debug) {
+        echo "✓ UI overlay added<br>";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_7_with_ui_z{$zoom}.png";
+        $image->writeImage($debugPath);
+        echo "<img src='cache/radar/debug_7_with_ui_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
 
     // Draw rain forecast chart
     if ($debug) echo "<h2>Step 7.5: Drawing Rain Forecast Chart</h2>";
@@ -397,12 +417,24 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
     if ($data['chart']['has_rain']) {
         drawChart($image, $chartX, $chartY, $chartWidth, $chartHeight, $data['chart']['data'], $fonts['pixel']);
     }
-    if ($debug) echo "✓ Chart drawn (data: " . implode(', ', $data['chart']['data']) . ")<br><br>";
+
+    if ($debug) {
+        echo "✓ Chart drawn (data: " . implode(', ', $data['chart']['data']) . ")<br>";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_7_5_with_chart_z{$zoom}.png";
+        $image->writeImage($debugPath);
+        echo "<img src='cache/radar/debug_7_5_with_chart_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
 
     // Convert to 3-color palette
     if ($debug) echo "<h2>Step 8: Converting to 3-Color Palette</h2>";
     create3ColorPalette($image);
-    if ($debug) echo "✓ Converted to black/white/red palette<br><br>";
+
+    if ($debug) {
+        echo "✓ Converted to black/white/red palette<br>";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_8_3color_z{$zoom}.png";
+        $image->writeImage($debugPath);
+        echo "<img src='cache/radar/debug_8_3color_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
 
     // Convert to BMP
     if ($debug) echo "<h2>Step 9: Converting to BMP Format</h2>";
@@ -415,8 +447,14 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
     if ($debug) {
         echo "Format: " . $image->getImageFormat() . "<br>";
         echo "Depth: " . $image->getImageDepth() . " bits<br>";
-        echo "Colors: " . $image->getImageColors() . "<br><br>";
-        echo "<h2>Rendering Complete!</h2>";
+        echo "Colors: " . $image->getImageColors() . "<br>";
+
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_9_final_z{$zoom}.bmp";
+        $image->writeImage($debugPath);
+        echo "<br><strong>Final BMP Output:</strong><br>";
+        echo "<img src='cache/radar/debug_9_final_z{$zoom}.bmp' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+
+        echo "<h2>✅ Rendering Complete!</h2>";
         echo "Remove ?debug=true to get BMP output.<br>";
     }
 

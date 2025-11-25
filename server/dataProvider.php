@@ -145,10 +145,10 @@ function getAllWeatherData($config, $zoom, $debug = false) {
     // Fetch weather data (current + rain forecast)
     if ($debug) echo "<h2>Step 1: Fetching Weather Data</h2>";
 
-    $weatherData = getWeatherData($config['lat'], $config['lon']);
+    $weatherData = getWeatherData($config['lat'], $config['lon'], $debug);
 
     if ($debug) {
-        echo "✓ Weather data fetched<br>";
+        echo "<br>✓ Weather data fetched<br>";
         echo "- Current temperature: {$weatherData['current']['temp']}°C<br>";
         echo "- Weather condition: {$weatherData['current']['description']} (ID: {$weatherData['current']['weather_id']})<br>";
         echo "- Last update: {$weatherData['current']['time']}<br>";

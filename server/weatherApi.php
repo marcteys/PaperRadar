@@ -109,31 +109,43 @@ function makeApiRequest($url, $timeout = 10, $debug = false) {
  * @param float $lat Latitude
  * @param float $lon Longitude
  * @param string $token Météo-France API token
+ * @param bool $debug Debug mode
  * @return array Array of 12 values (0=no rain, 1=light, 2=moderate, 3=heavy)
  */
-function fetchMeteoFranceRaincast($lat, $lon, $token) {
-    return getCachedOrFetch('meteofrance_raincast', 600, function() use ($lat, $lon, $token) {
+function fetchMeteoFranceRaincast($lat, $lon, $token, $debug = false) {
+    return getCachedOrFetch('meteofrance_raincast', 600, function() use ($lat, $lon, $token, $debug) {
         $url = "https://rpcache-aa.meteofrance.com/internet2018client/2.0/nowcast/rain?lat={$lat}&lon={$lon}&token={$token}";
 
-        $data = makeApiRequest($url);
+        if ($debug) echo "Fetching Météo-France rain forecast...<br>";
+
+        $data = makeApiRequest($url, 10, $debug);
+
         if (!$data || !isset($data['properties']['forecast'])) {
+            if ($debug) {
+                echo "✗ Invalid response structure<br>";
+                echo "Response keys: " . implode(', ', array_keys($data ?: [])) . "<br>";
+            }
             throw new Exception("Météo-France API request failed");
         }
 
         // Transform: 90 minutes of 1-min intervals → 12 values (5-min intervals)
         $forecast = $data['properties']['forecast'];
-        $rainData = [];
+        $rainData = [11];
 
-        for ($i = 0; $i < 12; $i++) {
-            $offset = $i * 5; // Every 5 minutes
-            if (isset($forecast[$offset])) {
-                // Scale rain_intensity (1-4) to (0-3)
-                $intensity = max(0, (int)$forecast[$offset]['rain_intensity'] - 1);
-                $rainData[] = min(3, $intensity);
+        for ($i = 0; $i <= 8; $i++) {
+           if (isset($forecast[$i])) {
+                $rainData[$i] = (int)$forecast[$i]['rain_intensity'] - 1;
             } else {
-                $rainData[] = 0;
-            }
+                $rainData[$i] = 0;
+           }
         }
+        $rainData[11] = $rainData[8];
+        $rainData[10] = $rainData[8];
+        $rainData[9] = $rainData[7];
+        $rainData[8] = $rainData[7];
+        $rainData[7] = $rainData[6];
+
+        if ($debug) echo "✓ Rain forecast: " . implode(', ', $rainData) . "<br>";
 
         return $rainData;
     });
@@ -146,21 +158,37 @@ function fetchMeteoFranceRaincast($lat, $lon, $token) {
  * @param float $lat Latitude
  * @param float $lon Longitude
  * @param string $apiKey OpenWeatherMap API key
+ * @param bool $debug Debug mode
  * @return array ['temp' => float, 'weather_id' => int, 'description' => string, 'time' => string]
  */
-function fetchOpenWeatherCurrent($lat, $lon, $apiKey) {
-    return getCachedOrFetch('openweather_current', 600, function() use ($lat, $lon, $apiKey) {
+function fetchOpenWeatherCurrent($lat, $lon, $apiKey, $debug = false) {
+    return getCachedOrFetch('openweather_current', 600, function() use ($lat, $lon, $apiKey, $debug) {
         $url = "https://api.openweathermap.org/data/2.5/weather?lat={$lat}&lon={$lon}&appid={$apiKey}&units=metric&lang=fr";
-        $data = makeApiRequest($url);
+
+        if ($debug) echo "Fetching OpenWeatherMap current weather...<br>";
+
+        $data = makeApiRequest($url, 10, $debug);
+
         if (!$data || !isset($data['main']['temp'])) {
+            if ($debug) {
+                echo "✗ Invalid response structure<br>";
+                echo "Response keys: " . implode(', ', array_keys($data ?: [])) . "<br>";
+            }
             throw new Exception("OpenWeatherMap API request failed");
         }
-        return [
+
+        $result = [
             'temp' => round($data['main']['temp']),
             'weather_id' => $data['weather'][0]['id'] ?? 800,
             'description' => $data['weather'][0]['description'] ?? 'N/A',
             'time' => date('H:i'),
         ];
+
+        if ($debug) {
+            echo "✓ Current weather: {$result['temp']}°C, {$result['description']}<br>";
+        }
+
+        return $result;
     });
 }
 
@@ -237,21 +265,28 @@ function getWeatherIconCode($weatherId) {
  *
  * @param float $lat Latitude
  * @param float $lon Longitude
+ * @param bool $debug Debug mode
  * @return array ['rain_forecast' => array, 'current' => array]
  */
-function getWeatherData($lat, $lon) {
+function getWeatherData($lat, $lon, $debug = false) {
     $secrets = loadSecrets();
 
+    if ($debug) echo "- Météo-France API: ";
     try {
-        $raincast = fetchMeteoFranceRaincast($lat, $lon, $secrets['meteofrance_token']);
+        $raincast = fetchMeteoFranceRaincast($lat, $lon, $secrets['meteofrance_token'], $debug);
+        if ($debug && !$debug) echo "✓<br>";
     } catch (Exception $e) {
+        if ($debug) echo "✗ FAILED: " . $e->getMessage() . " (using fallback: all zeros)<br>";
         // Fallback: no rain forecast
         $raincast = array_fill(0, 12, 0);
     }
 
+    if ($debug) echo "- OpenWeatherMap API: ";
     try {
-        $current = fetchOpenWeatherCurrent($lat, $lon, $secrets['openweathermap_api_key']);
+        $current = fetchOpenWeatherCurrent($lat, $lon, $secrets['openweathermap_api_key'], $debug);
+        if ($debug && !$debug) echo "✓<br>";
     } catch (Exception $e) {
+        if ($debug) echo "✗ FAILED: " . $e->getMessage() . " (using fallback)<br>";
         // Fallback: default values
         $current = [
             'temp' => 0,
