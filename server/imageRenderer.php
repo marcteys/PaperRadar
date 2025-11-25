@@ -59,6 +59,8 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
     $coordinates = [];
     $smoothness = 10;
 
+    $coordinates[] = ['x' => $x-25, 'y' => $y + $height];
+
     for ($i = 0; $i < 12; $i++) {
         $pointX = $x + ($i * $stepX);
         $pointY = $y + $height - ($data[$i] * $stepY);
@@ -76,6 +78,16 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
             }
         }
     }
+
+        // add extra lines to close
+        
+    $coordinates[] = ['x' => $interpX+30, 'y' => $interpY];
+    $coordinates[] = ['x' => $interpX+60, 'y' => $interpY];
+    $coordinates[] = ['x' => $interpX+60, 'y' => $interpY+100];
+
+
+
+
 
     // Draw horizontal axis graduations
     $axisY = $y + $height - 8;
@@ -106,6 +118,15 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
     }
     $image->drawImage($axisDraw);
     $axisDraw->destroy();
+
+
+            // Draw bezier curve
+        $draw->bezier($coordinates);
+        $image->drawImage($draw);
+        $draw->destroy();
+
+
+
 
     // Draw time labels
     if ($fontPath && file_exists($fontPath)) {
@@ -145,10 +166,6 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
         }
         $labelDraw->destroy();
 
-        // Draw bezier curve
-        $draw->bezier($coordinates);
-        $image->drawImage($draw);
-        $draw->destroy();
     }
 
     return true;
@@ -311,8 +328,8 @@ function drawWeatherWidget($image, $weatherData, $fonts, $debug = false) {
     $drawIcon->setFillColor('#FFFFFF');
     $drawIcon->setFont($fonts['weatherIcons']);
     $drawIcon->setFontSize(32);
-    $drawIcon->setGravity(Imagick::GRAVITY_NORTHWEST);
-    $image->annotateImage($drawIcon, $rectX + 8, $rectY, 0, $weatherData['icon_code']);
+    $drawIcon->setTextAlignment(Imagick::ALIGN_CENTER);
+    $image->annotateImage($drawIcon, $rectX + $rectWidth/2, $rectY+38, 0, $weatherData['icon_code']);
 
     // Draw temperature
     $drawTemp = new ImagickDraw();
@@ -353,7 +370,7 @@ function drawTimeWidget($image, $time, $fonts, $debug = false) {
     // Draw time
     $drawTime = new ImagickDraw();
     $drawTime->setFont($fonts['ddinBold']);
-    $drawTime->setFontSize(12);
+    $drawTime->setFontSize(13);
     $drawTime->setStrokeWidth(0);
     $drawTime->setFillColor('#000000');
     $drawTime->setTextAlignment(Imagick::ALIGN_CENTER);
@@ -412,7 +429,7 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
     $chartWidth = $mapWidth - 60;
     $chartHeight = 40;
     $chartX = 60;
-    $chartY = $mapHeight - $chartHeight - 10;
+    $chartY = $mapHeight - $chartHeight - 11;
 
     if ($data['chart']['has_rain']) {
         drawChart($image, $chartX, $chartY, $chartWidth, $chartHeight, $data['chart']['data'], $fonts['pixel']);
