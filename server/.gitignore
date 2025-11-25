@@ -1,0 +1,16 @@
+# API Credentials (DO NOT COMMIT)
+secrets.php
+
+# Cache directories
+cache/
+cache/radar/
+cache/weather/
+
+# Debug output
+debug_*.png
+debug_*.bmp
+debug_*.json
+
+# Temporary files
+*.tmp
+*.log

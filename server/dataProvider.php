@@ -1,0 +1,187 @@
+<?php
+/**
+ * Data Provider Component
+ * Handles all data fetching, caching, and transformation
+ */
+
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'weatherApi.php';
+
+/**
+ * Fetch RainViewer API data for radar frames
+ */
+function fetchRadarAPI($config, $debug = false) {
+    if ($debug) echo "Fetching RainViewer API...<br>";
+
+    $ch = curl_init($config['api_url']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $config['timeout']);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+
+    $data = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($data === false) {
+        if ($debug) echo "✗ CURL Error: {$curlError}<br>";
+        return null;
+    }
+
+    if ($httpCode !== 200) {
+        if ($debug) echo "✗ HTTP {$httpCode}<br>";
+        return null;
+    }
+
+    if ($debug) echo "✓ Success<br>";
+    return json_decode($data, true);
+}
+
+/**
+ * Download single radar frame
+ */
+function downloadRadarFrame($timestamp, $config, $zoom, $debug = false) {
+    $url = "https://tilecache.rainviewer.com/v2/radar/{$timestamp}/{$config['tile_size']}/{$zoom}/{$config['lat']}/{$config['lon']}/{$config['style']}/1_1.png";
+
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_TIMEOUT, $config['timeout']);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+
+    $data = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($data === false) {
+        if ($debug) echo " ✗ CURL Error: {$curlError}";
+        return null;
+    }
+
+    if ($httpCode !== 200) {
+        if ($debug) echo " ✗ HTTP {$httpCode}";
+        return null;
+    }
+
+    return $data;
+}
+
+/**
+ * Get radar frames data (without processing)
+ * Returns array of frame data with timestamps and offsets
+ */
+function getRadarFramesData($config, $zoom, $debug = false) {
+    if ($debug) echo "<h2>Step 2: Fetching Radar Data</h2>";
+
+    // Fetch fresh radar data
+    $apiData = fetchRadarAPI($config, $debug);
+    if (!$apiData) {
+        if ($debug) echo "✗ Failed to fetch API data<br>";
+        return null;
+    }
+    if ($debug) echo "✓ API data fetched successfully<br>";
+
+    $radarFrames = array_merge(
+        $apiData['radar']['past'] ?? [],
+        $apiData['radar']['nowcast'] ?? []
+    );
+    if (empty($radarFrames)) {
+        if ($debug) echo "✗ No radar frames available<br>";
+        return null;
+    }
+    if ($debug) echo "✓ Found " . count($radarFrames) . " available frames<br><br>";
+
+    // Find frames for time offsets
+    if ($debug) echo "<h2>Step 3: Downloading Radar Frames</h2>";
+    $frames = [];
+    foreach ($config['time_offsets'] as $idx => $offsetMinutes) {
+        $targetTime = time() + ($offsetMinutes * 60);
+        $closest = null;
+        $closestDiff = PHP_INT_MAX;
+        foreach ($radarFrames as $frame) {
+            $diff = abs($frame['time'] - $targetTime);
+            if ($diff < $closestDiff) {
+                $closestDiff = $diff;
+                $closest = $frame;
+            }
+        }
+        if ($closest) {
+            $label = $offsetMinutes == 0 ? 'Latest' : $offsetMinutes . ' min';
+            if ($debug) echo "Frame " . ($idx + 1) . " ($label): " . date('H:i:s', $closest['time']) . "... ";
+            $data = downloadRadarFrame($closest['time'], $config, $zoom, $debug);
+            if ($data) {
+                $frames[] = ['data' => $data, 'time' => $closest['time'], 'offset' => $offsetMinutes];
+                if ($debug) echo "✓<br>";
+            } else {
+                if ($debug) echo "✗<br>";
+            }
+        }
+    }
+
+    if (empty($frames)) {
+        if ($debug) echo "✗ No frames downloaded<br>";
+        return null;
+    }
+    if ($debug) echo "<br>";
+
+    return $frames;
+}
+
+/**
+ * Get all data needed for image generation
+ * Main entry point for data provider
+ *
+ * @param array $config Configuration array
+ * @param int $zoom Zoom level
+ * @param bool $debug Debug mode
+ * @return array Unified data structure
+ */
+function getAllWeatherData($config, $zoom, $debug = false) {
+    // Fetch weather data (current + rain forecast)
+    if ($debug) echo "<h2>Step 1: Fetching Weather Data</h2>";
+
+    $weatherData = getWeatherData($config['lat'], $config['lon']);
+
+    if ($debug) {
+        echo "✓ Weather data fetched<br>";
+        echo "- Current temperature: {$weatherData['current']['temp']}°C<br>";
+        echo "- Weather condition: {$weatherData['current']['description']} (ID: {$weatherData['current']['weather_id']})<br>";
+        echo "- Last update: {$weatherData['current']['time']}<br>";
+        echo "- Rain forecast (12 values): " . implode(', ', $weatherData['rain_forecast']) . "<br><br>";
+    }
+
+    // Fetch radar frames
+    $radarFrames = getRadarFramesData($config, $zoom, $debug);
+
+    // Calculate opacity levels for radar frames
+    $numFrames = count($config['time_offsets']);
+    $opacityStep = ($numFrames > 1) ? ((100 - 20) / ($numFrames - 1)) : 0;
+    $opacityLevels = [];
+    for ($i = 0; $i < $numFrames; $i++) {
+        $opacityLevels[] = 20 + ($i * $opacityStep);
+    }
+
+    // Return unified data structure
+    return [
+        'weather' => [
+            'temp' => $weatherData['current']['temp'],
+            'icon_code' => getWeatherIconCode($weatherData['current']['weather_id']),
+            'description' => $weatherData['current']['description'],
+            'weather_id' => $weatherData['current']['weather_id'],
+            'time' => $weatherData['current']['time'],
+        ],
+        'radar' => [
+            'frames' => $radarFrames,
+            'opacity_levels' => array_reverse($opacityLevels),  // Reversed: newest first
+        ],
+        'chart' => [
+            'data' => $weatherData['rain_forecast'],
+            'has_rain' => array_sum($weatherData['rain_forecast']) > 0,
+        ],
+    ];
+}
