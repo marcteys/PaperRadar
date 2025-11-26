@@ -27,22 +27,52 @@ function fetchRadarAPI($config, $debug = false) {
 
     if ($data === false) {
         if ($debug) echo "✗ CURL Error: {$curlError}<br>";
+        debugLog("RainViewer API: Failed (CURL error)");
         return null;
     }
 
     if ($httpCode !== 200) {
         if ($debug) echo "✗ HTTP {$httpCode}<br>";
+        debugLog("RainViewer API: Failed (HTTP {$httpCode})");
         return null;
     }
 
+    $decoded = json_decode($data, true);
     if ($debug) echo "✓ Success<br>";
-    return json_decode($data, true);
+    debugLog("RainViewer API: Reached successfully");
+    return $decoded;
 }
 
 /**
- * Download single radar frame
+ * Clean up old cache files (older than 1 day)
+ */
+function cleanOldCache($cacheDir) {
+    if (!is_dir($cacheDir)) return;
+
+    $oneDayAgo = time() - (24 * 60 * 60);
+    $files = glob($cacheDir . DIRECTORY_SEPARATOR . 'frame_*.png');
+
+    foreach ($files as $file) {
+        if (is_file($file) && filemtime($file) < $oneDayAgo) {
+            unlink($file);
+        }
+    }
+}
+
+/**
+ * Download single radar frame (with caching)
  */
 function downloadRadarFrame($timestamp, $config, $zoom, $debug = false) {
+    // Generate cache filename
+    $cacheFile = $config['radar_cache_dir'] . DIRECTORY_SEPARATOR . "frame_{$timestamp}_{$zoom}.png";
+
+    // Check if cached file exists
+    if (file_exists($cacheFile)) {
+        if ($debug) echo " ✓ (cached)";
+        return file_get_contents($cacheFile);
+    }
+
+    // Download from API
     $url = "https://tilecache.rainviewer.com/v2/radar/{$timestamp}/{$config['tile_size']}/{$zoom}/{$config['lat']}/{$config['lon']}/{$config['style']}/1_1.png";
 
     $ch = curl_init($url);
@@ -68,6 +98,9 @@ function downloadRadarFrame($timestamp, $config, $zoom, $debug = false) {
         return null;
     }
 
+    // Save to cache
+    file_put_contents($cacheFile, $data);
+
     return $data;
 }
 
@@ -77,6 +110,9 @@ function downloadRadarFrame($timestamp, $config, $zoom, $debug = false) {
  */
 function getRadarFramesData($config, $zoom, $debug = false) {
     if ($debug) echo "<h2>Step 2: Fetching Radar Data</h2>";
+
+    // Clean up old cache files
+    cleanOldCache($config['radar_cache_dir']);
 
     // Fetch fresh radar data
     $apiData = fetchRadarAPI($config, $debug);
