@@ -9,12 +9,27 @@
 // Debug control - comment out to disable all debug output
 #define DEBUG
 #ifdef DEBUG
-  #define debug(x)   Serial.print(x)
-  #define debugln(x) Serial.println(x)
+  bool UseSerial = false;
+
+  #define initDebug() do { \
+    if (usb_serial_jtag_is_connected()) { \
+      UseSerial = true; \
+      Serial.begin(115200); \
+      delay(100); \
+    } \
+  } while(0)
+
+  #define debug(x)   do { if (UseSerial) Serial.print(x); } while(0)
+  #define debugln(x) do { if (UseSerial) Serial.println(x); } while(0)
 #else
+  #define initDebug()
   #define debug(x)
   #define debugln(x)
 #endif
+
+// Debug wake-up interval - uncomment to wake every N minutes for testing
+// Comment out for normal operation (7:30 AM / 5:00 PM schedule)
+//#define DEBUG_WAKEUP_INTERVAL_MINUTES 5
 
 // WiFi credentials
 const char* ssid = "BIBOULAND_EXT";
@@ -33,7 +48,7 @@ const char* filename = "image.bmp";
 // Deep sleep configuration
 #define BUTTON_PIN_BITMASK 0x200000000 // 2^33 in hex
 RTC_DATA_ATTR int bootCount = 0;
-
+esp_sleep_wakeup_cause_t r;
 
 // Timezone configuration (adjust for your location)
 // UTC+1 for Paris/Central Europe (change first parameter for your timezone)
@@ -44,7 +59,7 @@ void print_wakeup_reason(){
   esp_sleep_wakeup_cause_t wakeup_reason;
 
   wakeup_reason = esp_sleep_get_wakeup_cause();
-
+  r = wakeup_reason;
   switch(wakeup_reason)
   {
     case ESP_SLEEP_WAKEUP_EXT0 : debugln("Wakeup caused by external signal using RTC_IO"); break;
@@ -77,50 +92,60 @@ void setClock() {
 
 // Calculate seconds until next scheduled wake (7:30 AM or 5:00 PM)
 uint64_t calculateSecondsUntilNextWakeup() {
-  time_t now = time(nullptr);
-  struct tm timeinfo;
-  localtime_r(&now, &timeinfo);
+  #ifdef DEBUG_WAKEUP_INTERVAL_MINUTES
+    // Debug mode: wake every N minutes
+    int seconds_until_wake = DEBUG_WAKEUP_INTERVAL_MINUTES * 60;
+    debug("DEBUG MODE: Scheduling wake in ");
+    debug(DEBUG_WAKEUP_INTERVAL_MINUTES);
+    debugln(" minutes");
+    return (uint64_t)seconds_until_wake;
+  #else
+    // Normal mode: scheduled wake times
+    time_t now = time(nullptr);
+    struct tm timeinfo;
+    localtime_r(&now, &timeinfo);
 
-  debug("Current time: ");
-  debug(timeinfo.tm_hour);
-  debug(":");
-  if (timeinfo.tm_min < 10) debug("0");
-  debug(timeinfo.tm_min);
-  debugln("");
+    debug("Current time: ");
+    debug(timeinfo.tm_hour);
+    debug(":");
+    if (timeinfo.tm_min < 10) debug("0");
+    debug(timeinfo.tm_min);
+    debugln("");
 
-  // Calculate seconds since midnight
-  int current_seconds = timeinfo.tm_hour * 3600 + timeinfo.tm_min * 60 + timeinfo.tm_sec;
+    // Calculate seconds since midnight
+    int current_seconds = timeinfo.tm_hour * 3600 + timeinfo.tm_min * 60 + timeinfo.tm_sec;
 
-  // Target times in seconds since midnight
-  int morning_wake = 7 * 3600 + 30 * 60;  // 7:30 AM
-  int evening_wake = 17 * 3600;            // 5:00 PM
+    // Target times in seconds since midnight
+    int morning_wake = 7 * 3600 + 30 * 60;  // 7:30 AM
+    int evening_wake = 17 * 3600;            // 5:00 PM
 
-  int seconds_until_wake;
+    int seconds_until_wake;
 
-  if (current_seconds < morning_wake) {
-    // Wake at 7:30 AM today
-    seconds_until_wake = morning_wake - current_seconds;
-    debugln("Scheduling wake for 7:30 AM today");
-  } else if (current_seconds < evening_wake) {
-    // Wake at 5:00 PM today
-    seconds_until_wake = evening_wake - current_seconds;
-    debugln("Scheduling wake for 5:00 PM today");
-  } else {
-    // Wake at 7:30 AM tomorrow
-    seconds_until_wake = (24 * 3600) - current_seconds + morning_wake;
-    debugln("Scheduling wake for 7:30 AM tomorrow");
-  }
+    if (current_seconds < morning_wake) {
+      // Wake at 7:30 AM today
+      seconds_until_wake = morning_wake - current_seconds;
+      debugln("Scheduling wake for 7:30 AM today");
+    } else if (current_seconds < evening_wake) {
+      // Wake at 5:00 PM today
+      seconds_until_wake = evening_wake - current_seconds;
+      debugln("Scheduling wake for 5:00 PM today");
+    } else {
+      // Wake at 7:30 AM tomorrow
+      seconds_until_wake = (24 * 3600) - current_seconds + morning_wake;
+      debugln("Scheduling wake for 7:30 AM tomorrow");
+    }
 
-  // Print hours and minutes until wake
-  int hours = seconds_until_wake / 3600;
-  int minutes = (seconds_until_wake % 3600) / 60;
-  debug("Time until wake: ");
-  debug(hours);
-  debug("h ");
-  debug(minutes);
-  debugln("m");
+    // Print hours and minutes until wake
+    int hours = seconds_until_wake / 3600;
+    int minutes = (seconds_until_wake % 3600) / 60;
+    debug("Time until wake: ");
+    debug(hours);
+    debug("h ");
+    debug(minutes);
+    debugln("m");
 
-  return (uint64_t)seconds_until_wake;
+    return (uint64_t)seconds_until_wake;
+  #endif
 }
 
 // Display configuration for ESP32-C3 Xiao
@@ -170,10 +195,7 @@ uint32_t read8n(WiFiClient& client, uint8_t* buffer, int32_t bytes);
 
 
 void setup() {
-  #ifdef DEBUG
-    Serial.begin(115200);
-    delay(100); // Let serial stabilize
-  #endif
+  initDebug(); // Initialize serial only if USB connected
   debugln("\n\n=== SE2417FS051 Image Download ===");
 
   // Increment boot count and print wake-up info
@@ -181,6 +203,7 @@ void setup() {
   debug("Boot number: ");
   debugln(bootCount);
   print_wakeup_reason();
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
 
   // Read potentiometer value (power-efficient: only power it when reading)
   debugln("Reading potentiometer...");
@@ -191,15 +214,16 @@ void setup() {
   digitalWrite(POT_POWER_PIN, LOW);   // Power off to save energy
 
   // Map potentiometer value to 0-999 range for filename parameter
-  int paramValue = map(potValue, 0, 4095, 0, 100);
+  int paramValue = map(potValue, 0, 4095, 1, 14);
   debug("Potentiometer value: ");
   debug(potValue);
   debug(" -> Parameter: ");
   debugln(paramValue);
 
-  // Build filename with parameter
+  // Build filename with parameter and boot reason
+  // Boot reasons: 0=undefined, 2=ext0, 3=ext1, 4=timer, 5=touchpad, 6=ulp, 7=gpio
   char filenameWithParam[32];
-  sprintf(filenameWithParam, "image-%d.bmp", paramValue);
+  sprintf(filenameWithParam, "image-%d-%d.bmp", paramValue, (int)r);
   debug("Filename: ");
   debugln(filenameWithParam);
 
@@ -271,7 +295,7 @@ void enterDeepSleep() {
 
   debugln("Going to sleep now...");
   #ifdef DEBUG
-    Serial.flush(); // Wait for serial to finish
+    if (UseSerial) Serial.flush(); // Wait for serial to finish
   #endif
   delay(100);
 
@@ -515,7 +539,8 @@ void downloadAndDisplayBMP(const char* host, const char* path, const char* filen
 
   // Write the entire image at once
   // Use mirror_y=true if BMP is stored bottom-up (flip=true)
-  display.clearScreen();
+  if(bootCount%3==0 || r != ESP_SLEEP_WAKEUP_GPIO)
+    display.clearScreen();
   display.epd2.writeImage(full_mono_buffer, full_color_buffer, 0, 0, w, h, false, flip);
 
   debugln("Refreshing display...");
