@@ -56,6 +56,8 @@ esp_sleep_wakeup_cause_t r;
 #define DST_OFFSET_SECONDS 0
 
 void print_wakeup_reason(){
+  UseSerial = usb_serial_jtag_is_connected();
+  
   esp_sleep_wakeup_cause_t wakeup_reason;
 
   wakeup_reason = esp_sleep_get_wakeup_cause();
@@ -257,7 +259,12 @@ void setup() {
   debugln("\nInitializing display...");
   // Use hardware SPI pins: SCK=8, MISO=9, MOSI=10
   SPI.begin(8, 9, 10, 20); // SCK, MISO, MOSI, SS
+#ifdef DEBUG
   display.init(115200);
+#else
+  display.init();
+#endif
+
   debugln("Display ready!");
 
   // Download and display image with parameter
