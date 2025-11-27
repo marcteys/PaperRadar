@@ -297,6 +297,8 @@ void enterDeepSleep() {
 
   // Configure wake-up on button press (D2/GPIO4, active LOW)
   // ESP32-C3 deep sleep GPIO wakeup - allows manual wake before scheduled time
+  
+  //todo next fix if there is again a button error https://www.reddit.com/r/esp32/comments/1icbt52/xiao_esp32c3_deep_sleep_issue/
   esp_deep_sleep_enable_gpio_wakeup(BIT(BUTTON_PIN), ESP_GPIO_WAKEUP_GPIO_LOW);
   debugln("Button wake-up configured (press button on D2 to wake early)");
 
