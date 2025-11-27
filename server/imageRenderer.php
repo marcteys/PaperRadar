@@ -249,8 +249,8 @@ function loadAndEnhanceMap($mapPath, $cacheDir, $zoom, $debug = false) {
     // Enhance contrast and darken map
     if ($debug) echo "Enhancing map contrast...<br>";
     $image->transformImageColorspace(Imagick::COLORSPACE_GRAY);
-    $image->brightnessContrastImage(-20, 20);
-    $image->normalizeImage();
+   // $image->brightnessContrastImage(90, 50);
+   // $image->normalizeImage();
     $image->transformImageColorspace(Imagick::COLORSPACE_RGB);
 
     if ($debug) {
@@ -313,7 +313,7 @@ function drawWeatherWidget($image, $weatherData, $fonts, $debug = false) {
     $rectWidth = 50;
     $rectHeight = 100;
     $rectX = 10;
-    $rectY = $mapHeight - $rectHeight - 10;
+    $rectY = $mapHeight - $rectHeight - 10 - 3;
     $cornerRadius = $rectWidth / 2;
 
     $draw = new ImagickDraw();

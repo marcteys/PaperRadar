@@ -1,5 +1,5 @@
 RewriteEngine on
 # Zoom level pattern: image-7.bmp → zoom=7
-RewriteRule ^image-([0-9]{1,2})\.bmp$ index.php?zoom=$1 [L,QSA]
+RewriteRule ^image-([0-9]{1,2})-([0-9]{1,2})\.bmp$ index.php?zoom=$1&boot=$2 [L,QSA]
 # Default: image.bmp → zoom=7 (default)
 RewriteRule ^image\.bmp$ index.php?zoom=7 [L,QSA]
