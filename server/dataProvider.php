@@ -204,9 +204,18 @@ function getAllWeatherData($config, $zoom, $debug = false) {
 
         $severeWeatherId = getMostSevereWeatherCondition($forecastData);
 
+        // Find the icon corresponding to the most severe weather
+        $severeIcon = null;
+        foreach ($forecastData as $forecast) {
+            if ($forecast['weather_id'] === $severeWeatherId) {
+                $severeIcon = $forecast['icon'] ?? null;
+                break;
+            }
+        }
+
         $dailyForecast = [
             'weather_id' => $severeWeatherId,
-            'icon_code' => getWeatherIconCode($severeWeatherId),
+            'icon_code' => getWeatherIconCode($severeWeatherId, $severeIcon),
             'description' => 'Forecast',
         ];
 
@@ -234,7 +243,10 @@ function getAllWeatherData($config, $zoom, $debug = false) {
     return [
         'weather' => [
             'temp' => $weatherData['current']['temp'],
-            'icon_code' => getWeatherIconCode($weatherData['current']['weather_id']),
+            'icon_code' => getWeatherIconCode(
+                $weatherData['current']['weather_id'],
+                $weatherData['current']['icon'] ?? null
+            ),
             'description' => $weatherData['current']['description'],
             'weather_id' => $weatherData['current']['weather_id'],
             'time' => $weatherData['current']['time'],

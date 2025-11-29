@@ -180,12 +180,13 @@ function fetchOpenWeatherCurrent($lat, $lon, $apiKey, $debug = false) {
         $result = [
             'temp' => round($data['main']['temp']),
             'weather_id' => $data['weather'][0]['id'] ?? 800,
+            'icon' => $data['weather'][0]['icon'] ?? '01d',
             'description' => $data['weather'][0]['description'] ?? 'N/A',
             'time' => date('H:i'),
         ];
 
         if ($debug) {
-            echo "✓ Current weather: {$result['temp']}°C, {$result['description']}<br>";
+            echo "✓ Current weather: {$result['temp']}°C, {$result['description']} (icon: {$result['icon']})<br>";
         }
 
         return $result;
@@ -193,12 +194,19 @@ function fetchOpenWeatherCurrent($lat, $lon, $apiKey, $debug = false) {
 }
 
 /**
- * Map OpenWeatherMap weather ID to weathericons unicode character
+ * Map OpenWeatherMap weather data to weathericons unicode character
  *
  * @param int $weatherId OWM weather ID (200-900 range)
+ * @param string|null $icon Optional OWM icon code (e.g., "01d", "10n")
  * @return string Unicode character for weathericons font
  */
-function getWeatherIconCode($weatherId) {
+function getWeatherIconCode($weatherId, $icon = null) {
+    // Prefer icon-based mapping if available (more accurate day/night)
+    if ($icon !== null) {
+        return getWeatherIconCodeFromOWM($icon);
+    }
+
+    // Fallback to weather ID-based mapping (existing logic)
     // Weather ID ranges from OpenWeatherMap:
     // 2xx = Thunderstorm, 3xx = Drizzle, 5xx = Rain, 6xx = Snow, 7xx = Fog, 800 = Clear, 80x = Clouds
 
@@ -261,6 +269,43 @@ function getWeatherIconCode($weatherId) {
 }
 
 /**
+ * Map OpenWeatherMap icon code to weathericons unicode character
+ * Supports day/night variants based on icon suffix (d/n)
+ *
+ * @param string $owmIcon OpenWeatherMap icon code (e.g., "01d", "10n")
+ * @return string Unicode character for weathericons font
+ */
+function getWeatherIconCodeFromOWM($owmIcon) {
+    // Direct mapping: OWM code => [day_icon, night_icon]
+    $iconMap = [
+        '01' => ["\u{f00d}", "\u{f02e}"],  // Clear: wi_day_sunny, wi_night_clear
+        '02' => ["\u{f002}", "\u{f083}"],  // Few clouds: wi_day_cloudy, wi_night_partly_cloudy
+        '03' => ["\u{f002}", "\u{f031}"],  // Scattered clouds: wi_day_cloudy, wi_night_cloudy
+        '04' => ["\u{f013}", "\u{f031}"],  // Broken clouds: wi_cloudy, wi_night_cloudy
+        '09' => ["\u{f009}", "\u{f037}"],  // Shower rain: wi_day_showers, wi_night_showers
+        '10' => ["\u{f008}", "\u{f036}"],  // Rain: wi_day_rain, wi_night_rain
+        '11' => ["\u{f010}", "\u{f03b}"],  // Thunderstorm: wi_day_thunderstorm, wi_night_thunderstorm
+        '13' => ["\u{f00a}", "\u{f038}"],  // Snow: wi_day_snow, wi_night_snow
+        '50' => ["\u{f003}", "\u{f04a}"],  // Mist/fog: wi_day_fog, wi_night_fog
+    ];
+
+    // Extract prefix (first 2 chars) and suffix (d/n)
+    $prefix = substr($owmIcon, 0, 2);
+    $suffix = substr($owmIcon, -1);
+
+    // Determine if day or night (0 = day, 1 = night)
+    $isNight = ($suffix === 'n') ? 1 : 0;
+
+    // Return appropriate icon
+    if (isset($iconMap[$prefix])) {
+        return $iconMap[$prefix][$isNight];
+    }
+
+    // Fallback to day sunny if unknown
+    return "\u{f00d}";
+}
+
+/**
  * Fetch OpenWeatherMap forecast (next 12 hours)
  * Returns 4 forecast intervals (3-hour intervals)
  *
@@ -291,6 +336,7 @@ function fetchOpenWeatherForecast($lat, $lon, $apiKey, $debug = false) {
             $forecasts[] = [
                 'dt' => $item['dt'],
                 'weather_id' => $item['weather'][0]['id'] ?? 800,
+                'icon' => $item['weather'][0]['icon'] ?? '01d',
                 'description' => $item['weather'][0]['description'] ?? 'N/A',
                 'temp' => round($item['main']['temp']),
             ];

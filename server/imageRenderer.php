@@ -408,9 +408,9 @@ function drawTimeWidget($image, $time, $fonts, $debug = false) {
 function drawDailyWeatherCircle($image, $forecastData, $fonts, $debug = false) {
     $mapHeight = $image->getImageHeight();
 
-    $circleSize = 50;
-    $circleX = 10;
-    $spacing = 5;
+    $circleSize = 40;
+    $circleX = 15;
+    $spacing = 15;
 
     // Position above the weather pill (pill is at mapHeight - 113 to mapHeight - 13)
     $circleY = $mapHeight - 113 - $spacing - $circleSize; // = mapHeight - 168
@@ -433,7 +433,7 @@ function drawDailyWeatherCircle($image, $forecastData, $fonts, $debug = false) {
     $drawIcon = new ImagickDraw();
     $drawIcon->setFillColor('#FFFFFF');
     $drawIcon->setFont($fonts['weatherIcons']);
-    $drawIcon->setFontSize(32);
+    $drawIcon->setFontSize(24);
     $drawIcon->setTextAlignment(Imagick::ALIGN_CENTER);
     $drawIcon->setGravity(Imagick::GRAVITY_NORTHWEST);
 
