@@ -121,11 +121,29 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
     $image->drawImage($axisDraw);
     $axisDraw->destroy();
 
+    // Draw bezier curve shadow (offset coordinates)
+    $shadowCoordinates = [];
+    foreach ($coordinates as $coord) {
+        $shadowCoordinates[] = [
+            'x' => $coord['x'] ,
+            'y' => $coord['y'] - $shadowOffset
+        ];
+    }
 
-            // Draw bezier curve
-        $draw->bezier($coordinates);
-        $image->drawImage($draw);
-        $draw->destroy();
+    $shadowCurve = new ImagickDraw();
+    $shadowCurve->setStrokeColor('#000000ff');
+    $shadowCurve->setStrokeWidth(3);
+    $shadowCurve->setFillOpacity(0);
+    $shadowCurve->setStrokeAntialias(false);
+    $shadowCurve->setStrokeLineJoin(Imagick::LINEJOIN_ROUND);
+    $shadowCurve->bezier($shadowCoordinates);
+    $image->drawImage($shadowCurve);
+    $shadowCurve->destroy();
+
+    // Draw bezier curve (actual red curve)
+    $draw->bezier($coordinates);
+    $image->drawImage($draw);
+    $draw->destroy();
 
 
 
@@ -197,7 +215,7 @@ function createRadarComposite($frames, $opacityLevels, $cacheDir, $zoom, $debug 
     $composite->setImageAlphaChannel(Imagick::ALPHACHANNEL_ACTIVATE);
 
     // Layer frames with opacity gradient
-    foreach (array_reverse($frames) as $index => $frame) {
+    foreach (($frames) as $index => $frame) {
         $layer = new Imagick();
         $layer->readImageBlob($frame['data']);
         $layer->setImageAlphaChannel(Imagick::ALPHACHANNEL_ACTIVATE);
@@ -217,13 +235,13 @@ function createRadarComposite($frames, $opacityLevels, $cacheDir, $zoom, $debug 
 
         $composite->compositeImage($layer, Imagick::COMPOSITE_OVER, 0, 0);
         $layer->destroy();
-    }
 
     if ($debug) {
         echo "<br>✓ Radar composite created<br>";
-        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_4_radar_composite_z{$zoom}.png";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_4_radar_composite_z{$zoom}-{$index}.png";
         $composite->writeImage($debugPath);
-        echo "<img src='cache/radar/debug_4_radar_composite_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+        echo "<img src='cache/radar/debug_4_radar_composite_z{$zoom}-{$index}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
     }
 
     return $composite;
