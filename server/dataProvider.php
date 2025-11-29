@@ -12,7 +12,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'weatherApi.php';
 function fetchRadarAPI($config, $debug = false) {
     if ($debug) echo "Fetching RainViewer API...<br>";
 
-    $ch = curl_init($config['api_url']);
+    $ch = curl_init('https://api.rainviewer.com/public/weather-maps.json');
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT, $config['timeout']);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);

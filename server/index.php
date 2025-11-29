@@ -30,7 +30,6 @@ $config = [
     'map_index_difference' => 1,  // Load map n+1 for different zoom
     'radar_cache_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'radar',
     'maps_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'maps' . DIRECTORY_SEPARATOR,
-    'api_url' => 'https://api.rainviewer.com/public/weather-maps.json',
     'verify_ssl' => false,
     'timeout' => 10,
     'log_file' => __DIR__ . DIRECTORY_SEPARATOR . 'debug.log',
