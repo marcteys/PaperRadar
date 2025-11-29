@@ -91,8 +91,6 @@ function drawChart($image, $x, $y, $width, $height, $data, $fontPath = null) {
 
 
 
-
-
     // Draw horizontal axis graduations
     $axisY = $y + $height - 8;
     $tickHeight = 5;
@@ -387,6 +385,56 @@ function drawTimeWidget($image, $time, $fonts, $debug = false) {
 }
 
 /**
+ * Draw daily weather forecast circle (red circle with severe weather icon)
+ */
+function drawDailyWeatherCircle($image, $forecastData, $fonts, $debug = false) {
+    $mapHeight = $image->getImageHeight();
+
+    $circleSize = 50;
+    $circleX = 10;
+    $spacing = 5;
+
+    // Position above the weather pill (pill is at mapHeight - 113 to mapHeight - 13)
+    $circleY = $mapHeight - 113 - $spacing - $circleSize; // = mapHeight - 168
+
+    // Draw red circle background
+    $draw = new ImagickDraw();
+    $draw->setFillColor('#FF0000');
+    $draw->setStrokeColor('#000000ff');
+    $draw->setStrokeWidth(1);
+    $draw->circle(
+        $circleX + $circleSize/2,              // Center X
+        $circleY + $circleSize/2,              // Center Y
+        $circleX + $circleSize/2 + $circleSize/2,  // Perimeter X (center + radius)
+        $circleY + $circleSize/2               // Perimeter Y
+    );
+    $image->drawImage($draw);
+    $draw->destroy();
+
+    // Draw weather icon (32px, centered)
+    $drawIcon = new ImagickDraw();
+    $drawIcon->setFillColor('#FFFFFF');
+    $drawIcon->setFont($fonts['weatherIcons']);
+    $drawIcon->setFontSize(32);
+    $drawIcon->setTextAlignment(Imagick::ALIGN_CENTER);
+    $drawIcon->setGravity(Imagick::GRAVITY_NORTHWEST);
+
+    // Center icon in circle (adjusted for font baseline)
+    $image->annotateImage(
+        $drawIcon,
+        $circleX + $circleSize/2,      // X: horizontal center
+        $circleY + $circleSize/2 + 10, // Y: vertical center (adjusted for baseline)
+        0,
+        $forecastData['icon_code']
+    );
+    $drawIcon->destroy();
+
+    if ($debug) {
+        echo "- Daily forecast icon: Severe weather for next 12h (ID: {$forecastData['weather_id']})<br>";
+    }
+}
+
+/**
  * Main rendering function
  * Orchestrates all rendering steps
  */
@@ -415,20 +463,9 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
         $radarOverlay->destroy();
     }
 
-    // Add UI overlay
-    if ($debug) echo "<h2>Step 7: Adding UI Overlay</h2>";
-    drawWeatherWidget($image, $data['weather'], $fonts, $debug);
-    drawTimeWidget($image, $data['weather']['time'], $fonts, $debug);
 
-    if ($debug) {
-        echo "✓ UI overlay added<br>";
-        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_7_with_ui_z{$zoom}.png";
-        $image->writeImage($debugPath);
-        echo "<img src='cache/radar/debug_7_with_ui_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
-    }
-
-    // Draw rain forecast chart
-    if ($debug) echo "<h2>Step 7.5: Drawing Rain Forecast Chart</h2>";
+        // Draw rain forecast chart
+    if ($debug) echo "<h2>Step 7: Drawing Rain Forecast Chart</h2>";
     $mapWidth = $image->getImageWidth();
     $mapHeight = $image->getImageHeight();
     $chartWidth = $mapWidth - 60;
@@ -445,6 +482,27 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
         $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_7_5_with_chart_z{$zoom}.png";
         $image->writeImage($debugPath);
         echo "<img src='cache/radar/debug_7_5_with_chart_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
+    }
+
+
+
+
+    // Add UI overlay
+    if ($debug) echo "<h2>Step 7.5: Adding UI Overlay</h2>";
+
+    // Draw daily forecast circle (always visible)
+    if (isset($data['daily_forecast']) && $data['daily_forecast'] !== null) {
+        drawDailyWeatherCircle($image, $data['daily_forecast'], $fonts, $debug);
+    }
+
+    drawWeatherWidget($image, $data['weather'], $fonts, $debug);
+    drawTimeWidget($image, $data['weather']['time'], $fonts, $debug);
+
+    if ($debug) {
+        echo "✓ UI overlay added<br>";
+        $debugPath = $cacheDir . DIRECTORY_SEPARATOR . "debug_7_with_ui_z{$zoom}.png";
+        $image->writeImage($debugPath);
+        echo "<img src='cache/radar/debug_7_with_ui_z{$zoom}.png' style='max-width:500px; border:1px solid #ccc;'><br><br>";
     }
 
     // Convert to 3-color palette

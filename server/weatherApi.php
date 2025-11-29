@@ -261,6 +261,93 @@ function getWeatherIconCode($weatherId) {
 }
 
 /**
+ * Fetch OpenWeatherMap forecast (next 12 hours)
+ * Returns 4 forecast intervals (3-hour intervals)
+ *
+ * @param float $lat Latitude
+ * @param float $lon Longitude
+ * @param string $apiKey OpenWeatherMap API key
+ * @param bool $debug Debug mode
+ * @return array Array of forecast objects with weather_id, description, dt
+ */
+function fetchOpenWeatherForecast($lat, $lon, $apiKey, $debug = false) {
+    return getCachedOrFetch('openweather_forecast', 600, function() use ($lat, $lon, $apiKey, $debug) {
+        $url = "https://api.openweathermap.org/data/2.5/forecast?lat={$lat}&lon={$lon}&cnt=4&appid={$apiKey}&units=metric&lang=fr";
+
+        if ($debug) echo "Fetching OpenWeatherMap forecast (12 hours)...<br>";
+
+        $data = makeApiRequest($url, 10, $debug);
+
+        if (!$data || !isset($data['list'])) {
+            if ($debug) {
+                echo "✗ Invalid response structure<br>";
+                echo "Response keys: " . implode(', ', array_keys($data ?: [])) . "<br>";
+            }
+            throw new Exception("OpenWeatherMap forecast API request failed");
+        }
+
+        $forecasts = [];
+        foreach ($data['list'] as $item) {
+            $forecasts[] = [
+                'dt' => $item['dt'],
+                'weather_id' => $item['weather'][0]['id'] ?? 800,
+                'description' => $item['weather'][0]['description'] ?? 'N/A',
+                'temp' => round($item['main']['temp']),
+            ];
+        }
+
+        if ($debug) {
+            echo "✓ Forecast: " . count($forecasts) . " intervals fetched<br>";
+        }
+
+        return $forecasts;
+    });
+}
+
+/**
+ * Get the most severe weather condition from forecast data
+ * Uses severity hierarchy: Thunderstorm > Snow > Rain > Drizzle > Fog > Clouds > Clear
+ *
+ * @param array $forecasts Array of forecast objects with weather_id
+ * @return int Most severe weather ID
+ */
+function getMostSevereWeatherCondition($forecasts) {
+    if (empty($forecasts)) {
+        return 800; // Default to clear
+    }
+
+    $severityMap = [
+        2 => 1,   // Thunderstorm (200-299)
+        6 => 2,   // Snow (600-699)
+        5 => 3,   // Rain (500-599)
+        3 => 4,   // Drizzle (300-399)
+        7 => 5,   // Fog (700-799)
+        8 => 6,   // Clouds (801-804)
+        800 => 7, // Clear
+    ];
+
+    $mostSevere = null;
+    $highestSeverity = PHP_INT_MAX;
+
+    foreach ($forecasts as $forecast) {
+        $weatherId = $forecast['weather_id'];
+
+        // Determine category: special case for 800 (clear), otherwise use hundreds digit
+        $category = ($weatherId == 800) ? 800 : (int)($weatherId / 100);
+
+        // Get severity (lower number = higher severity)
+        $severity = $severityMap[$category] ?? 99;
+
+        if ($severity < $highestSeverity) {
+            $highestSeverity = $severity;
+            $mostSevere = $weatherId;
+        }
+    }
+
+    return $mostSevere ?? 800;
+}
+
+/**
  * Get all weather data in one call
  *
  * @param float $lat Latitude

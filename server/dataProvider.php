@@ -191,6 +191,34 @@ function getAllWeatherData($config, $zoom, $debug = false) {
         echo "- Rain forecast (12 values): " . implode(', ', $weatherData['rain_forecast']) . "<br><br>";
     }
 
+    // Fetch 12-hour forecast for daily weather widget
+    $dailyForecast = null;
+    try {
+        $secrets = loadSecrets();
+        $forecastData = fetchOpenWeatherForecast(
+            $config['lat'],
+            $config['lon'],
+            $secrets['openweathermap_api_key'],
+            $debug
+        );
+
+        $severeWeatherId = getMostSevereWeatherCondition($forecastData);
+
+        $dailyForecast = [
+            'weather_id' => $severeWeatherId,
+            'icon_code' => getWeatherIconCode($severeWeatherId),
+            'description' => 'Forecast',
+        ];
+
+        if ($debug) {
+            echo "✓ Daily forecast: Most severe weather ID: {$severeWeatherId}<br><br>";
+        }
+    } catch (Exception $e) {
+        if ($debug) echo "✗ Daily forecast failed: " . $e->getMessage() . "<br><br>";
+        // Gracefully skip widget on error
+        $dailyForecast = null;
+    }
+
     // Fetch radar frames
     $radarFrames = getRadarFramesData($config, $zoom, $debug);
 
@@ -219,5 +247,6 @@ function getAllWeatherData($config, $zoom, $debug = false) {
             'data' => $weatherData['rain_forecast'],
             'has_rain' => array_sum($weatherData['rain_forecast']) > 0,
         ],
+        'daily_forecast' => $dailyForecast,
     ];
 }
