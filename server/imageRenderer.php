@@ -453,6 +453,48 @@ function drawDailyWeatherCircle($image, $forecastData, $fonts, $debug = false) {
 }
 
 /**
+ * Draw error message banner on image
+ * Displays API errors in a red banner at the top
+ */
+function drawErrorMessage($image, $errors, $fonts, $debug = false) {
+    if (empty($errors)) {
+        return;
+    }
+
+    $mapWidth = $image->getImageWidth();
+    $bannerHeight = 30;
+    $bannerY = 40;
+
+    // Draw red error banner background
+    $draw = new ImagickDraw();
+    $draw->setFillColor('#FF0000');
+    $draw->setStrokeColor('#000000ff');
+    $draw->setStrokeWidth(2);
+    $draw->rectangle(0, $bannerY, $mapWidth, $bannerY + $bannerHeight);
+    $image->drawImage($draw);
+    $draw->destroy();
+
+    // Draw error text
+    $errorText = "API ERROR: " . implode(', ', $errors);
+    if (strlen($errorText) > 60) {
+        $errorText = substr($errorText, 0, 57) . '...';
+    }
+
+    $drawText = new ImagickDraw();
+    $drawText->setFillColor('#FFFFFF');
+    $drawText->setFont($fonts['ddinBold']);
+    $drawText->setFontSize(14);
+    $drawText->setTextAlignment(Imagick::ALIGN_CENTER);
+    $drawText->setGravity(Imagick::GRAVITY_NORTHWEST);
+    $image->annotateImage($drawText, $mapWidth / 2, $bannerY + 8, 0, $errorText);
+    $drawText->destroy();
+
+    if ($debug) {
+        echo "- Error banner displayed: " . implode(', ', $errors) . "<br>";
+    }
+}
+
+/**
  * Main rendering function
  * Orchestrates all rendering steps
  */
@@ -515,6 +557,11 @@ function renderWeatherImage($data, $config, $zoom, $debug = false) {
 
     drawWeatherWidget($image, $data['weather'], $fonts, $debug);
     drawTimeWidget($image, $data['weather']['time'], $fonts, $debug);
+
+    // Draw error banner if there are API errors
+    if (isset($data['errors']) && !empty($data['errors'])) {
+        drawErrorMessage($image, $data['errors'], $fonts, $debug);
+    }
 
     if ($debug) {
         echo "✓ UI overlay added<br>";

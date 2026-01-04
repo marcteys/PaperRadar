@@ -399,10 +399,11 @@ function getMostSevereWeatherCondition($forecasts) {
  * @param float $lat Latitude
  * @param float $lon Longitude
  * @param bool $debug Debug mode
- * @return array ['rain_forecast' => array, 'current' => array]
+ * @return array ['rain_forecast' => array, 'current' => array, 'errors' => array]
  */
 function getWeatherData($lat, $lon, $debug = false) {
     $secrets = loadSecrets();
+    $errors = [];
 
     if ($debug) echo "- Météo-France API: ";
     try {
@@ -410,6 +411,7 @@ function getWeatherData($lat, $lon, $debug = false) {
         if ($debug && !$debug) echo "✓<br>";
     } catch (Exception $e) {
         if ($debug) echo "✗ FAILED: " . $e->getMessage() . " (using fallback: all zeros)<br>";
+        $errors[] = "Météo-France";
         // Fallback: no rain forecast
         $raincast = array_fill(0, 12, 0);
     }
@@ -420,10 +422,12 @@ function getWeatherData($lat, $lon, $debug = false) {
         if ($debug && !$debug) echo "✓<br>";
     } catch (Exception $e) {
         if ($debug) echo "✗ FAILED: " . $e->getMessage() . " (using fallback)<br>";
+        $errors[] = "OpenWeatherMap";
         // Fallback: default values
         $current = [
             'temp' => 0,
             'weather_id' => 800,
+            'icon' => '01d',
             'description' => 'N/A',
             'time' => date('H:i'),
         ];
@@ -432,5 +436,6 @@ function getWeatherData($lat, $lon, $debug = false) {
     return [
         'rain_forecast' => $raincast,
         'current' => $current,
+        'errors' => $errors,
     ];
 }

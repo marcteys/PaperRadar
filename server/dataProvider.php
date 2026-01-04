@@ -178,10 +178,18 @@ function getRadarFramesData($config, $zoom, $debug = false) {
  * @return array Unified data structure
  */
 function getAllWeatherData($config, $zoom, $debug = false) {
+    // Track API errors
+    $errors = [];
+
     // Fetch weather data (current + rain forecast)
     if ($debug) echo "<h2>Step 1: Fetching Weather Data</h2>";
 
     $weatherData = getWeatherData($config['lat'], $config['lon'], $debug);
+
+    // Collect weather API errors
+    if (isset($weatherData['errors']) && !empty($weatherData['errors'])) {
+        $errors = array_merge($errors, $weatherData['errors']);
+    }
 
     if ($debug) {
         echo "<br>✓ Weather data fetched<br>";
@@ -224,12 +232,18 @@ function getAllWeatherData($config, $zoom, $debug = false) {
         }
     } catch (Exception $e) {
         if ($debug) echo "✗ Daily forecast failed: " . $e->getMessage() . "<br><br>";
+        $errors[] = "Forecast";
         // Gracefully skip widget on error
         $dailyForecast = null;
     }
 
     // Fetch radar frames
     $radarFrames = getRadarFramesData($config, $zoom, $debug);
+
+    // Check if radar fetch failed
+    if ($radarFrames === null) {
+        $errors[] = "Radar";
+    }
 
     // Calculate opacity levels for radar frames
     $numFrames = count($config['time_offsets']);
@@ -260,5 +274,6 @@ function getAllWeatherData($config, $zoom, $debug = false) {
             'has_rain' => array_sum($weatherData['rain_forecast']) > 0,
         ],
         'daily_forecast' => $dailyForecast,
+        'errors' => $errors,
     ];
 }
